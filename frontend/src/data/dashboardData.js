@@ -56,7 +56,7 @@ export const ACTIVITY_DAYS = [
   '23 Jun',
 ];
 
-export const TOP_CUSTOMERS = [
+export const TOP_WORKERS = [
   {
     id: 'issac-bowman',
     initials: 'IB',
@@ -72,6 +72,14 @@ export const TOP_CUSTOMERS = [
     name: 'Adem Barnes',
     company: 'TechNova Inc.',
     weightLbs: 185,
+  },
+  {
+    id: 'kwame-mensah',
+    initials: 'KM',
+    avatarClass: 'avatar-zaina',
+    name: 'Kwame Mensah',
+    company: 'GoldCoast Logistics',
+    weightLbs: 162,
   },
 ];
 
