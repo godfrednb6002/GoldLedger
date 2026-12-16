@@ -978,12 +978,17 @@ button {
 
 .type-dropdown-item {
   width: 100%;
-  padding: 6px 8px;
+  padding: 4px;
   border-radius: 10px;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   transition: background-color 0.15s ease;
+}
+
+.type-dropdown-item .status-pill {
+  width: 100%;
+  justify-content: center;
 }
 
 .type-dropdown-item:hover {
