@@ -1024,14 +1024,41 @@ button {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(229, 255, 59, 0.12);
 }
 
+.modal-card--chops .modal-field input:focus {
+  border-color: var(--accent);
+}
+
+.modal-card--chops .modal-actions .primary-pill-btn {
+  background-color: var(--accent);
+  color: var(--text-dark);
+}
+
 .modal-card--payout {
   border-color: rgba(251, 146, 60, 0.45);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(251, 146, 60, 0.14);
 }
 
+.modal-card--payout .modal-field input:focus {
+  border-color: #fb923c;
+}
+
+.modal-card--payout .modal-actions .primary-pill-btn {
+  background-color: #fb923c;
+  color: var(--text-dark);
+}
+
 .modal-card--paid {
   border-color: rgba(52, 211, 153, 0.45);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(52, 211, 153, 0.14);
+}
+
+.modal-card--paid .modal-field input:focus {
+  border-color: #34d399;
+}
+
+.modal-card--paid .modal-actions .primary-pill-btn {
+  background-color: #34d399;
+  color: var(--text-dark);
 }
 
 .modal-header {
