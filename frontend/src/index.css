@@ -866,6 +866,97 @@ button {
   padding: 32px 12px !important;
 }
 
+/* Records Page */
+.records-page-panel {
+  flex: 1;
+}
+
+.records-toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.records-toolbar .filter-tabs {
+  margin-bottom: 0;
+}
+
+.records-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.records-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.records-search-wrap .search-icon {
+  left: 12px;
+}
+
+.records-search-input {
+  height: 36px;
+  width: 200px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 0 14px 0 36px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.records-search-input:focus {
+  border-color: #3a3a3c;
+}
+
+.primary-pill-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+  color: var(--text-dark);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: opacity 0.15s ease;
+}
+
+.primary-pill-btn:hover {
+  opacity: 0.9;
+}
+
+.record-form {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr auto;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 16px;
+  background-color: var(--bg-card-inner);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+}
+
+.record-form input,
+.record-form select {
+  height: 36px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0 12px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.record-form input:focus,
+.record-form select:focus {
+  border-color: #3a3a3c;
+}
+
 /* Responsive */
 @media (max-width: 1160px) {
   .kpi-grid {

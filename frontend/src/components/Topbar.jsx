@@ -1,9 +1,9 @@
 import { BellIcon } from './Icons.jsx';
 
-export default function Topbar() {
+export default function Topbar({ title = 'Dashboard' }) {
   return (
     <header className="topbar">
-      <h1 className="topbar-title">Dashboard</h1>
+      <h1 className="topbar-title">{title}</h1>
 
       <div className="topbar-right">
         <div className="rate-capsule" aria-label="Live price">
