@@ -860,6 +860,24 @@ button {
   color: var(--text-dark);
 }
 
+.category-pill--chops {
+  background-color: rgba(229, 255, 59, 0.16);
+  color: var(--accent);
+  border: 1px solid rgba(229, 255, 59, 0.35);
+}
+
+.category-pill--payout {
+  background-color: rgba(251, 146, 60, 0.16);
+  color: #fb923c;
+  border: 1px solid rgba(251, 146, 60, 0.35);
+}
+
+.category-pill--paid {
+  background-color: rgba(52, 211, 153, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
 .empty-state {
   text-align: center;
   color: var(--text-secondary);

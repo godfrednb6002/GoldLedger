@@ -10,6 +10,12 @@ const CATEGORY_LABELS = {
   'chops-paid': 'Chops paid',
 };
 
+const CATEGORY_CLASSES = {
+  chops: 'category-pill--chops',
+  payout: 'category-pill--payout',
+  'chops-paid': 'category-pill--paid',
+};
+
 const INITIAL_RECORDS = ORDERS.map((item, idx) => ({
   ...item,
   weightLbs: 18 + idx * 7,
@@ -203,7 +209,11 @@ export default function Records() {
                     <td>{formatWeight(record.weightLbs)}</td>
                     <td>{record.time}</td>
                     <td>
-                      <span className="status-pill status-pill--picked">
+                      <span
+                        className={`status-pill ${
+                          CATEGORY_CLASSES[record.category] || 'status-pill--picked'
+                        }`}
+                      >
                         {CATEGORY_LABELS[record.category] || record.category}
                       </span>
                     </td>
