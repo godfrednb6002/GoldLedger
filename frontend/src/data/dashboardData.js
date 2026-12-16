@@ -2,7 +2,7 @@ export const KPI_CARDS = [
   {
     id: 'weekly-expense',
     title: 'Total Expense for the week',
-    value: 'GHS 4,250',
+    value: 'GHS 4,250.00',
     delta: '+2% vs last week',
     accent: true,
   },
@@ -16,14 +16,14 @@ export const KPI_CARDS = [
   {
     id: 'today-chops',
     title: 'Total Chops for today',
-    value: 'GHS 176',
+    value: 'GHS 176.00',
     delta: '+9 vs yesterday',
     accent: false,
   },
   {
     id: 'chops-paid',
     title: 'Chops paid',
-    value: 'GHS 1,850',
+    value: 'GHS 1,850.00',
     delta: '+12% vs yesterday',
     accent: false,
   },
@@ -76,16 +76,16 @@ export const TOP_CUSTOMERS = [
 ];
 
 export const ORDERS = [
-  { id: '#10234', worker: 'Kwame Mensah', time: '09:15 AM', tips: 'GHS 45', category: 'chops' },
-  { id: '#10452', worker: 'Ama Boateng', time: '10:02 AM', tips: 'GHS 120', category: 'chops' },
-  { id: '#10419', worker: 'Kofi Owusu', time: '10:40 AM', tips: 'GHS 60', category: 'chops' },
-  { id: '#10054', worker: 'Abena Adjei', time: '11:18 AM', tips: 'GHS 95', category: 'chops' },
-  { id: '#10429', worker: 'Yaw Appiah', time: '12:05 PM', tips: 'GHS 150', category: 'chops' },
-  { id: '#10032', worker: 'Efua Darko', time: '01:22 PM', tips: 'GHS 80', category: 'chops' },
-  { id: '#10543', worker: 'Kojo Baffour', time: '02:10 PM', tips: 'GHS 55', category: 'chops' },
-  { id: '#10387', worker: 'Akosua Frimpong', time: '03:45 PM', tips: 'GHS 110', category: 'chops' },
-  { id: '#10198', worker: 'Nana Asante', time: '04:12 PM', tips: 'GHS 75', category: 'payout' },
-  { id: '#10009', worker: 'Esi Tetteh', time: '05:00 PM', tips: 'GHS 130', category: 'chops-paid' },
+  { id: '#10234', worker: 'Kwame Mensah', time: '09:15 AM', tips: 'GHS 45.00', category: 'chops' },
+  { id: '#10452', worker: 'Ama Boateng', time: '10:02 AM', tips: 'GHS 120.00', category: 'chops' },
+  { id: '#10419', worker: 'Kofi Owusu', time: '10:40 AM', tips: 'GHS 60.00', category: 'chops' },
+  { id: '#10054', worker: 'Abena Adjei', time: '11:18 AM', tips: 'GHS 95.00', category: 'chops' },
+  { id: '#10429', worker: 'Yaw Appiah', time: '12:05 PM', tips: 'GHS 150.00', category: 'chops' },
+  { id: '#10032', worker: 'Efua Darko', time: '01:22 PM', tips: 'GHS 80.00', category: 'chops' },
+  { id: '#10543', worker: 'Kojo Baffour', time: '02:10 PM', tips: 'GHS 55.00', category: 'chops' },
+  { id: '#10387', worker: 'Akosua Frimpong', time: '03:45 PM', tips: 'GHS 110.00', category: 'chops' },
+  { id: '#10198', worker: 'Nana Asante', time: '04:12 PM', tips: 'GHS 75.00', category: 'payout' },
+  { id: '#10009', worker: 'Esi Tetteh', time: '05:00 PM', tips: 'GHS 130.00', category: 'chops-paid' },
 ];
 
 export const FILTER_TABS = [

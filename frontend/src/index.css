@@ -472,6 +472,10 @@ button {
   color: var(--text-secondary);
 }
 
+.kpi-card--accent .kpi-value {
+  font-weight: 800;
+}
+
 .kpi-card--accent .kpi-delta {
   color: #2c2c2e;
 }
@@ -603,7 +607,7 @@ button {
 
 .bar-tooltip {
   position: absolute;
-  bottom: calc(100% + 10px);
+  bottom: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
   background-color: #ffffff;
@@ -617,6 +621,13 @@ button {
   z-index: 5;
   pointer-events: none;
   text-align: center;
+  opacity: 1;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.bar-tooltip--hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(4px);
 }
 
 .bar-tooltip::after {

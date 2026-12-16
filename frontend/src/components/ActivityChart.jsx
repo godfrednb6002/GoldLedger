@@ -1,8 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ACTIVITY_BARS, ACTIVITY_DAYS } from '../data/dashboardData.js';
 
 export default function ActivityChart() {
   const [selectedBarIndex, setSelectedBarIndex] = useState(ACTIVITY_BARS.length - 1);
+  const [tooltipVisible, setTooltipVisible] = useState(true);
+
+  useEffect(() => {
+    setTooltipVisible(true);
+    const timer = setTimeout(() => {
+      setTooltipVisible(false);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [selectedBarIndex]);
+
+  const handleBarClick = (index) => {
+    setSelectedBarIndex(index);
+    setTooltipVisible(true);
+  };
 
   return (
     <section className="panel activity-panel" aria-label="Activity">
@@ -34,7 +48,11 @@ export default function ActivityChart() {
               return (
                 <div className="bar-slot" key={`${item.date}-${index}`}>
                   {index === selectedBarIndex && (
-                    <div className="bar-tooltip">
+                    <div
+                      className={`bar-tooltip ${
+                        tooltipVisible ? '' : 'bar-tooltip--hidden'
+                      }`}
+                    >
                       <span className="bar-tooltip-date">{item.date}</span>
                       <span className="bar-tooltip-count">{item.orders} orders</span>
                     </div>
@@ -43,7 +61,7 @@ export default function ActivityChart() {
                     className={`bar ${tierClass}`}
                     style={{ height: `${heightPct}%` }}
                     title={`${item.date}: ${item.orders} orders`}
-                    onClick={() => setSelectedBarIndex(index)}
+                    onClick={() => handleBarClick(index)}
                   />
                 </div>
               );
