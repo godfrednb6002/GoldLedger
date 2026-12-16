@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
-import { SearchIcon } from '../components/Icons.jsx';
+import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 
@@ -16,6 +16,12 @@ const CATEGORY_CLASSES = {
   'chops-paid': 'category-pill--paid',
 };
 
+const RECORD_TYPES = [
+  { key: 'chops', label: 'Chops' },
+  { key: 'payout', label: 'Pay Out' },
+  { key: 'chops-paid', label: 'Chops paid' },
+];
+
 const INITIAL_RECORDS = ORDERS.map((item, idx) => ({
   ...item,
   weightLbs: 18 + idx * 7,
@@ -26,11 +32,11 @@ export default function Records() {
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('lbs');
-  const [showForm, setShowForm] = useState(false);
+  const [typeMenuOpen, setTypeMenuOpen] = useState(false);
+  const [selectedType, setSelectedType] = useState(null);
   const [workerName, setWorkerName] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [tipsInput, setTipsInput] = useState('');
-  const [categoryInput, setCategoryInput] = useState('chops');
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRecords = records.filter((record) => {
@@ -49,9 +55,21 @@ export default function Records() {
     return `${lbs.toLocaleString()} lbs`;
   };
 
+  const handleSelectType = (typeKey) => {
+    setSelectedType(typeKey);
+    setTypeMenuOpen(false);
+  };
+
+  const closeModal = () => {
+    setSelectedType(null);
+    setWorkerName('');
+    setWeightInput('');
+    setTipsInput('');
+  };
+
   const handleAddRecord = (e) => {
     e.preventDefault();
-    if (!workerName.trim()) return;
+    if (!workerName.trim() || !selectedType) return;
 
     const numericWeight = parseFloat(weightInput) || 0;
     const weightLbs =
@@ -70,15 +88,11 @@ export default function Records() {
       weightLbs: Math.round(weightLbs * 100) / 100,
       time: timeStr,
       tips: `GHS ${numericTips.toFixed(2)}`,
-      category: categoryInput,
+      category: selectedType,
     };
 
     setRecords((prev) => [newRecord, ...prev]);
-    setWorkerName('');
-    setWeightInput('');
-    setTipsInput('');
-    setCategoryInput('chops');
-    setShowForm(false);
+    closeModal();
   };
 
   return (
@@ -131,56 +145,38 @@ export default function Records() {
               <option value="g">g</option>
             </select>
 
-            <button
-              className="primary-pill-btn"
-              onClick={() => setShowForm((prev) => !prev)}
-            >
-              {showForm ? 'Cancel' : '+ New Record'}
-            </button>
+            <div className="new-record-dropdown">
+              <button
+                className="primary-pill-btn new-record-btn"
+                onClick={() => setTypeMenuOpen((prev) => !prev)}
+                aria-expanded={typeMenuOpen}
+                aria-haspopup="menu"
+              >
+                <span>+ New Record</span>
+                <ChevronDownIcon />
+              </button>
+
+              {typeMenuOpen && (
+                <div className="type-dropdown-menu" role="menu">
+                  {RECORD_TYPES.map((type) => (
+                    <button
+                      key={type.key}
+                      className="type-dropdown-item"
+                      role="menuitem"
+                      onClick={() => handleSelectType(type.key)}
+                    >
+                      <span
+                        className={`status-pill ${CATEGORY_CLASSES[type.key]}`}
+                      >
+                        {type.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-
-        {showForm && (
-          <form className="record-form" onSubmit={handleAddRecord}>
-            <input
-              type="text"
-              placeholder="Worker's Name"
-              value={workerName}
-              onChange={(e) => setWorkerName(e.target.value)}
-              required
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder={`Weight (${weightUnit})`}
-              value={weightInput}
-              onChange={(e) => setWeightInput(e.target.value)}
-              required
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="Tips (GHS)"
-              value={tipsInput}
-              onChange={(e) => setTipsInput(e.target.value)}
-              required
-            />
-            <select
-              value={categoryInput}
-              onChange={(e) => setCategoryInput(e.target.value)}
-              aria-label="Record category"
-            >
-              <option value="chops">Chops</option>
-              <option value="payout">Pay Out</option>
-              <option value="chops-paid">Chops paid</option>
-            </select>
-            <button type="submit" className="primary-pill-btn">
-              Save Record
-            </button>
-          </form>
-        )}
 
         <div className="orders-table-wrap">
           <table className="orders-table">
@@ -229,6 +225,87 @@ export default function Records() {
           </table>
         </div>
       </section>
+
+      {selectedType && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`New ${CATEGORY_LABELS[selectedType]} Record`}
+          onClick={closeModal}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title-group">
+                <h3 className="modal-title">New Record</h3>
+                <span className={`status-pill ${CATEGORY_CLASSES[selectedType]}`}>
+                  {CATEGORY_LABELS[selectedType]}
+                </span>
+              </div>
+              <button
+                className="icon-circle-btn"
+                onClick={closeModal}
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <form className="modal-form" onSubmit={handleAddRecord}>
+              <label className="modal-field">
+                <span>Worker&apos;s Name</span>
+                <input
+                  type="text"
+                  placeholder="Enter worker's name"
+                  value={workerName}
+                  onChange={(e) => setWorkerName(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </label>
+
+              <label className="modal-field">
+                <span>Weight ({weightUnit})</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder={`Enter weight in ${weightUnit}`}
+                  value={weightInput}
+                  onChange={(e) => setWeightInput(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="modal-field">
+                <span>Tips (GHS)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  value={tipsInput}
+                  onChange={(e) => setTipsInput(e.target.value)}
+                  required
+                />
+              </label>
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary-pill-btn"
+                  onClick={closeModal}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="primary-pill-btn">
+                  Save Record
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
