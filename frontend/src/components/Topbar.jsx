@@ -7,6 +7,7 @@ export default function Topbar() {
 
       <div className="topbar-right">
         <div className="rate-capsule" aria-label="Live price">
+          <span className="live-dot" aria-hidden="true" />
           <span className="rate-label">Live price:</span>
           <span className="rate-value">GHS1030/Ib</span>
         </div>
