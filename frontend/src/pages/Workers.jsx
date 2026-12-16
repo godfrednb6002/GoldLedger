@@ -7,6 +7,7 @@ const GRAMS_PER_POUND = 453.592;
 const INITIAL_WORKERS = [
   ...TOP_WORKERS.map((w, idx) => ({
     ...w,
+    chopOwned: 420 - idx * 65,
     recordsCount: 24 - idx * 3,
     status: 'Active',
   })),
@@ -15,8 +16,8 @@ const INITIAL_WORKERS = [
     initials: 'AB',
     avatarClass: 'avatar-adem',
     name: 'Ama Boateng',
-    company: 'Ashanti Goldworks',
     weightLbs: 148,
+    chopOwned: 215,
     recordsCount: 15,
     status: 'Active',
   },
@@ -25,8 +26,8 @@ const INITIAL_WORKERS = [
     initials: 'KO',
     avatarClass: 'avatar-issac',
     name: 'Kofi Owusu',
-    company: 'Kumasi Traders',
     weightLbs: 132,
+    chopOwned: 180,
     recordsCount: 12,
     status: 'On Leave',
   },
@@ -38,15 +39,14 @@ export default function Workers() {
   const [weightUnit, setWeightUnit] = useState('lbs');
   const [showForm, setShowForm] = useState(false);
   const [nameInput, setNameInput] = useState('');
-  const [companyInput, setCompanyInput] = useState('');
   const [weightInput, setWeightInput] = useState('');
+  const [chopInput, setChopInput] = useState('');
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredWorkers = workers.filter(
     (w) =>
       normalizedQuery === '' ||
-      w.name.toLowerCase().includes(normalizedQuery) ||
-      w.company.toLowerCase().includes(normalizedQuery)
+      w.name.toLowerCase().includes(normalizedQuery)
   );
 
   const formatWeight = (lbs) => {
@@ -68,22 +68,23 @@ export default function Workers() {
     const numericWeight = parseFloat(weightInput) || 0;
     const weightLbs =
       weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
+    const numericChop = parseFloat(chopInput) || 0;
 
     const newWorker = {
       id: `${nameInput.trim().toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`,
       initials,
       avatarClass: 'avatar-adem',
       name: nameInput.trim(),
-      company: companyInput.trim() || 'Independent',
       weightLbs: Math.round(weightLbs * 100) / 100,
+      chopOwned: numericChop,
       recordsCount: 1,
       status: 'Active',
     };
 
     setWorkers((prev) => [newWorker, ...prev]);
     setNameInput('');
-    setCompanyInput('');
     setWeightInput('');
+    setChopInput('');
     setShowForm(false);
   };
 
@@ -135,18 +136,20 @@ export default function Workers() {
               required
             />
             <input
-              type="text"
-              placeholder="Company / Team"
-              value={companyInput}
-              onChange={(e) => setCompanyInput(e.target.value)}
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder={`Total Weight (${weightUnit})`}
+              value={weightInput}
+              onChange={(e) => setWeightInput(e.target.value)}
             />
             <input
               type="number"
               step="0.01"
               min="0"
-              placeholder={`Weight (${weightUnit})`}
-              value={weightInput}
-              onChange={(e) => setWeightInput(e.target.value)}
+              placeholder="Chop Owned (GHS)"
+              value={chopInput}
+              onChange={(e) => setChopInput(e.target.value)}
             />
             <button type="submit" className="primary-pill-btn">
               Save Worker
@@ -159,8 +162,8 @@ export default function Workers() {
             <thead>
               <tr>
                 <th>Worker</th>
-                <th>Company</th>
                 <th>Total Weight ({weightUnit})</th>
+                <th>Chop Owned</th>
                 <th>Records</th>
                 <th>Status</th>
               </tr>
@@ -183,8 +186,12 @@ export default function Workers() {
                         <span>{worker.name}</span>
                       </div>
                     </td>
-                    <td>{worker.company}</td>
                     <td>{formatWeight(worker.weightLbs)}</td>
+                    <td>
+                      <span className="status-pill status-pill--transit">
+                        GHS {worker.chopOwned.toFixed(2)}
+                      </span>
+                    </td>
                     <td>{worker.recordsCount}</td>
                     <td>
                       <span
