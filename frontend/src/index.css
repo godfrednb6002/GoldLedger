@@ -1148,19 +1148,92 @@ button {
   position: absolute;
   top: 0;
   left: calc(100% + 14px);
-  width: 220px;
+  width: 248px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.7);
+  z-index: 60;
+  animation: slideFromLeft 0.18s ease-out;
+}
+
+.worker-picker-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.worker-picker-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.worker-picker-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.worker-picker-search .search-icon {
+  left: 10px;
+}
+
+.worker-picker-search input {
+  width: 100%;
+  height: 34px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0 10px 0 32px;
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.worker-picker-list {
   max-height: 340px;
   overflow-y: auto;
-  background-color: var(--bg-card-inner);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
-  z-index: 60;
-  animation: slideFromLeft 0.18s ease-out;
+}
+
+.worker-picker-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 0.12s ease;
+}
+
+.worker-picker-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: #26262a;
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.worker-not-found-hint {
+  font-size: 11.5px;
+  color: #fb923c;
+  margin-top: 2px;
 }
 
 @keyframes slideFromLeft {

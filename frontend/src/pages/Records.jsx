@@ -59,6 +59,7 @@ export default function Records() {
   const [selectedType, setSelectedType] = useState(null);
   const [workerName, setWorkerName] = useState('');
   const [workerPickerMode, setWorkerPickerMode] = useState(null); // null | 'search' | 'browse'
+  const [workerSearch, setWorkerSearch] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [tipsInput, setTipsInput] = useState('');
 
@@ -72,12 +73,20 @@ export default function Records() {
     return matchesCategory && matchesQuery;
   });
 
-  const matchingWorkers =
+  const activeWorkerQuery =
     workerPickerMode === 'browse'
-      ? WORKER_DIRECTORY
-      : WORKER_DIRECTORY.filter((name) =>
-          name.toLowerCase().includes(workerName.trim().toLowerCase())
-        );
+      ? workerSearch.trim().toLowerCase()
+      : workerName.trim().toLowerCase();
+
+  const matchingWorkers = WORKER_DIRECTORY.filter((name) =>
+    name.toLowerCase().includes(activeWorkerQuery)
+  );
+
+  const workerNotFound =
+    workerName.trim().length > 0 &&
+    !WORKER_DIRECTORY.some((name) =>
+      name.toLowerCase().includes(workerName.trim().toLowerCase())
+    );
 
   const formatWeight = (lbs) => {
     if (weightUnit === 'g') {
@@ -95,6 +104,7 @@ export default function Records() {
     setSelectedType(null);
     setWorkerName('');
     setWorkerPickerMode(null);
+    setWorkerSearch('');
     setWeightInput('');
     setTipsInput('');
   };
@@ -107,6 +117,7 @@ export default function Records() {
   const handleSelectWorker = (name) => {
     setWorkerName(name);
     setWorkerPickerMode(null);
+    setWorkerSearch('');
   };
 
   const handleAddRecord = (e) => {
@@ -325,22 +336,54 @@ export default function Records() {
                   />
                 </div>
 
+                {workerNotFound && (
+                  <span className="worker-not-found-hint">
+                    Worker not found in directory
+                  </span>
+                )}
+
                 {workerPickerMode && (
                   <div className="worker-picker-popover" role="listbox">
-                    {matchingWorkers.length === 0 ? (
-                      <div className="worker-picker-empty">No matching workers</div>
-                    ) : (
-                      matchingWorkers.map((name) => (
-                        <button
-                          type="button"
-                          key={name}
-                          className="worker-picker-item"
-                          onClick={() => handleSelectWorker(name)}
-                        >
-                          {name}
-                        </button>
-                      ))
+                    {workerPickerMode === 'browse' && (
+                      <div className="worker-picker-header">
+                        <span className="worker-picker-title">Select Worker</span>
+                        <div className="worker-picker-search">
+                          <SearchIcon />
+                          <input
+                            type="text"
+                            placeholder="Search worker..."
+                            value={workerSearch}
+                            onChange={(e) => setWorkerSearch(e.target.value)}
+                            autoFocus
+                          />
+                        </div>
+                      </div>
                     )}
+
+                    <div className="worker-picker-list">
+                      {matchingWorkers.length === 0 ? (
+                        <div className="worker-picker-empty">No matching workers</div>
+                      ) : (
+                        matchingWorkers.map((name) => {
+                          const initials = name
+                            .split(/\s+/)
+                            .slice(0, 2)
+                            .map((p) => p[0])
+                            .join('');
+                          return (
+                            <button
+                              type="button"
+                              key={name}
+                              className="worker-picker-item"
+                              onClick={() => handleSelectWorker(name)}
+                            >
+                              <span className="worker-picker-avatar">{initials}</span>
+                              <span>{name}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
