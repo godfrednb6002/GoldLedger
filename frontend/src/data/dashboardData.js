@@ -76,24 +76,23 @@ export const TOP_CUSTOMERS = [
 ];
 
 export const ORDERS = [
-  { id: '#10234', address: '47 Maple Ave, Cambridge', expires: '12 Jun', status: 'Picked up', category: 'assigned' },
-  { id: '#10452', address: '99 Ocean Rd, Brooklyn, NY', expires: '15 Jun', status: 'In transit', category: 'assigned' },
-  { id: '#10419', address: '22 Palm St, San Diego', expires: '13 Jun', status: 'Picked up', category: 'assigned' },
-  { id: '#10054', address: '91 2nd Ave, Portland', expires: '15 Jun', status: 'In transit', category: 'assigned' },
-  { id: '#10429', address: '21 King Rd, Ottawa', expires: '20 Jun', status: 'In transit', category: 'assigned' },
-  { id: '#10032', address: '79 Lakeshore Blvd, Kelowna', expires: '21 Jun', status: 'In transit', category: 'assigned' },
-  { id: '#10543', address: '505 Elm St, Austin, TX', expires: '17 Jun', status: 'Picked up', category: 'assigned' },
-  { id: '#10387', address: '7 Oxford Rd, Birmingham', expires: '22 Jun', status: 'In transit', category: 'assigned' },
-  { id: '#10112', address: '14 Cedar St, Seattle, WA', expires: '18 Jun', status: 'Pending', category: 'pending' },
-  { id: '#10198', address: '88 Pinehurst Way, Denver, CO', expires: '19 Jun', status: 'Responded', category: 'responded' },
-  { id: '#10009', address: '302 Harbor View, Boston, MA', expires: '11 Jun', status: 'Completed', category: 'completed' },
+  { id: '#10234', address: '47 Maple Ave, Cambridge', expires: '12 Jun', status: 'Picked up', category: 'chops' },
+  { id: '#10452', address: '99 Ocean Rd, Brooklyn, NY', expires: '15 Jun', status: 'In transit', category: 'chops' },
+  { id: '#10419', address: '22 Palm St, San Diego', expires: '13 Jun', status: 'Picked up', category: 'chops' },
+  { id: '#10054', address: '91 2nd Ave, Portland', expires: '15 Jun', status: 'In transit', category: 'chops' },
+  { id: '#10429', address: '21 King Rd, Ottawa', expires: '20 Jun', status: 'In transit', category: 'chops' },
+  { id: '#10032', address: '79 Lakeshore Blvd, Kelowna', expires: '21 Jun', status: 'In transit', category: 'chops' },
+  { id: '#10543', address: '505 Elm St, Austin, TX', expires: '17 Jun', status: 'Picked up', category: 'chops' },
+  { id: '#10387', address: '7 Oxford Rd, Birmingham', expires: '22 Jun', status: 'In transit', category: 'chops' },
+  { id: '#10198', address: '88 Pinehurst Way, Denver, CO', expires: '19 Jun', status: 'Pay Out', category: 'payout' },
+  { id: '#10009', address: '302 Harbor View, Boston, MA', expires: '11 Jun', status: 'Chops paid', category: 'chops-paid' },
 ];
 
 export const FILTER_TABS = [
-  { key: 'pending', label: 'Pending', count: 20 },
-  { key: 'responded', label: 'Responded', count: 22 },
-  { key: 'assigned', label: 'Assigned', count: 16 },
-  { key: 'completed', label: 'Completed', count: 98 },
+  { key: 'all', label: 'All', count: 20 },
+  { key: 'payout', label: 'Pay Out', count: 22 },
+  { key: 'chops', label: 'Chops', count: 16 },
+  { key: 'chops-paid', label: 'Chops paid', count: 98 },
 ];
 
 export const PERIODS = ['This week', 'Last week', 'This month'];

@@ -61,6 +61,48 @@ button {
   justify-content: space-between;
   align-items: center;
   padding: 8px 0 12px;
+  transition: width 0.22s ease;
+}
+
+.sidebar--expanded {
+  width: 176px;
+  align-items: stretch;
+  padding: 8px 8px 12px;
+}
+
+.sidebar--expanded .sidebar-top,
+.sidebar--expanded .nav-group,
+.sidebar--expanded .sidebar-bottom {
+  align-items: stretch;
+}
+
+.sidebar--expanded .brand-logo {
+  width: auto;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 8px;
+  text-decoration: none;
+}
+
+.brand-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.sidebar--expanded .nav-btn {
+  width: 100%;
+  border-radius: 12px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.nav-label {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .sidebar-top {
@@ -130,10 +172,39 @@ button {
   gap: 16px;
 }
 
-.search-box {
-  position: relative;
-  width: 100%;
-  max-width: 310px;
+.topbar-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.orders-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.orders-search .search-icon {
+  position: static;
+  transform: none;
+  color: var(--text-primary);
+}
+
+.orders-search-input {
+  height: 36px;
+  width: 170px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 0 14px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.orders-search-input:focus {
+  border-color: #3a3a3c;
 }
 
 .search-icon {

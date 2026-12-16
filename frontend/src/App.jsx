@@ -12,8 +12,8 @@ export default function App() {
       <Sidebar activeNav={activeNav} onSelectNav={setActiveNav} />
 
       <div className="main-area">
-        <Topbar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
-        <Dashboard searchQuery={searchQuery} />
+        <Topbar />
+        <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
       </div>
     </div>
   );

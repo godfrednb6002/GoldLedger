@@ -3,7 +3,7 @@ import ActivityChart from '../components/ActivityChart.jsx';
 import TopCustomers from '../components/TopCustomers.jsx';
 import OrdersPanel from '../components/OrdersPanel.jsx';
 
-export default function Dashboard({ searchQuery }) {
+export default function Dashboard({ searchQuery, onSearchChange }) {
   return (
     <main className="dashboard-content">
       <KpiGrid />
@@ -14,7 +14,7 @@ export default function Dashboard({ searchQuery }) {
           <TopCustomers />
         </div>
 
-        <OrdersPanel searchQuery={searchQuery} />
+        <OrdersPanel searchQuery={searchQuery} onSearchChange={onSearchChange} />
       </div>
     </main>
   );

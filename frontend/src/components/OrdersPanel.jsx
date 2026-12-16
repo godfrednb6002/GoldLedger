@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
+import { SearchIcon } from './Icons.jsx';
 
-export default function OrdersPanel({ searchQuery }) {
-  const [activeFilter, setActiveFilter] = useState('assigned');
+export default function OrdersPanel({ searchQuery, onSearchChange }) {
+  const [activeFilter, setActiveFilter] = useState('chops');
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredOrders = ORDERS.filter((order) => {
-    const matchesCategory = order.category === activeFilter;
+    const matchesCategory = activeFilter === 'all' || order.category === activeFilter;
     const matchesQuery =
       normalizedQuery === '' ||
       order.id.toLowerCase().includes(normalizedQuery) ||
@@ -18,6 +20,32 @@ export default function OrdersPanel({ searchQuery }) {
     <section className="panel orders-panel" aria-label="Orders">
       <div className="panel-header">
         <h2 className="panel-title">Orders</h2>
+
+        <div className="orders-search">
+          {searchOpen && (
+            <input
+              type="text"
+              className="orders-search-input"
+              placeholder="Search orders..."
+              aria-label="Search orders"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              autoFocus
+            />
+          )}
+          <button
+            className="icon-circle-btn"
+            aria-label="Toggle order search"
+            onClick={() => {
+              if (searchOpen && searchQuery) {
+                onSearchChange('');
+              }
+              setSearchOpen((prev) => !prev);
+            }}
+          >
+            <SearchIcon />
+          </button>
+        </div>
       </div>
 
       <div className="filter-tabs" role="tablist" aria-label="Order status filters">

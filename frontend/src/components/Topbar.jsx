@@ -1,18 +1,9 @@
-import { BellIcon, SearchIcon } from './Icons.jsx';
+import { BellIcon } from './Icons.jsx';
 
-export default function Topbar({ searchQuery, onSearchChange }) {
+export default function Topbar() {
   return (
     <header className="topbar">
-      <div className="search-box">
-        <SearchIcon />
-        <input
-          type="text"
-          placeholder="Search"
-          aria-label="Search orders and records"
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-        />
-      </div>
+      <h1 className="topbar-title">Dashboard</h1>
 
       <div className="topbar-right">
         <button className="icon-circle-btn" aria-label="Notifications">

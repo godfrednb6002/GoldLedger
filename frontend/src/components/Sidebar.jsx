@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+
 const NAV_ITEMS = [
   {
     key: 'overview',
@@ -69,8 +71,38 @@ const NAV_ITEMS = [
 ];
 
 export default function Sidebar({ activeNav, onSelectNav }) {
+  const [expanded, setExpanded] = useState(false);
+  const hoverTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) {
+        clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleMouseEnter = () => {
+    hoverTimerRef.current = setTimeout(() => {
+      setExpanded(true);
+    }, 2000);
+  };
+
+  const handleMouseLeave = () => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setExpanded(false);
+  };
+
   return (
-    <aside className="sidebar" aria-label="Primary Navigation">
+    <aside
+      className={`sidebar ${expanded ? 'sidebar--expanded' : ''}`}
+      aria-label="Primary Navigation"
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+    >
       <div className="sidebar-top">
         <a href="#" className="brand-logo" aria-label="GoldLedger Home">
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -80,6 +112,7 @@ export default function Sidebar({ activeNav, onSelectNav }) {
             <circle cx="12" cy="17.5" r="1.8" fill="#0D0D0D" />
             <circle cx="18.5" cy="16.5" r="1.2" fill="#0D0D0D" />
           </svg>
+          {expanded && <span className="brand-name">GoldLedger</span>}
         </a>
 
         <nav className="nav-group">
@@ -92,6 +125,7 @@ export default function Sidebar({ activeNav, onSelectNav }) {
               aria-label={item.label}
             >
               {item.icon}
+              {expanded && <span className="nav-label">{item.label}</span>}
             </button>
           ))}
         </nav>
@@ -108,6 +142,7 @@ export default function Sidebar({ activeNav, onSelectNav }) {
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
+          {expanded && <span className="nav-label">Settings</span>}
         </button>
 
         <button
@@ -121,6 +156,7 @@ export default function Sidebar({ activeNav, onSelectNav }) {
             <polyline points="16 17 21 12 16 7" />
             <line x1="21" y1="12" x2="9" y2="12" />
           </svg>
+          {expanded && <span className="nav-label">Log out</span>}
         </button>
       </div>
     </aside>
