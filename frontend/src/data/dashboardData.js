@@ -98,7 +98,7 @@ export const ORDERS = [
 
 export const FILTER_TABS = [
   { key: 'all', label: 'All', count: 20 },
-  { key: 'payout', label: 'Pay Out', count: 22 },
+  { key: 'payout', label: 'Buy Gold', count: 22 },
   { key: 'chops', label: 'Chops', count: 16 },
   { key: 'chops-paid', label: 'Chops paid', count: 98 },
 ];

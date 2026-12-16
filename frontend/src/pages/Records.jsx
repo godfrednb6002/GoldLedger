@@ -6,7 +6,7 @@ const GRAMS_PER_POUND = 453.592;
 
 const CATEGORY_LABELS = {
   chops: 'Chops',
-  payout: 'Pay Out',
+  payout: 'Buy Gold',
   'chops-paid': 'Chops paid',
 };
 
@@ -16,10 +16,33 @@ const CATEGORY_CLASSES = {
   'chops-paid': 'category-pill--paid',
 };
 
+const MODAL_THEME_CLASSES = {
+  chops: 'modal-card--chops',
+  payout: 'modal-card--payout',
+  'chops-paid': 'modal-card--paid',
+};
+
 const RECORD_TYPES = [
   { key: 'chops', label: 'Chops' },
-  { key: 'payout', label: 'Pay Out' },
+  { key: 'payout', label: 'Buy Gold' },
   { key: 'chops-paid', label: 'Chops paid' },
+];
+
+const WORKER_DIRECTORY = [
+  'Issac Bowman',
+  'Adem Barnes',
+  'Kwame Mensah',
+  'Ama Boateng',
+  'Kofi Owusu',
+  'Abena Adjei',
+  'Yaw Appiah',
+  'Efua Darko',
+  'Kojo Baffour',
+  'Akosua Frimpong',
+  'Nana Asante',
+  'Esi Tetteh',
+  'Fiifi Quansah',
+  'Maame Serwaa',
 ];
 
 const INITIAL_RECORDS = ORDERS.map((item, idx) => ({
@@ -35,6 +58,7 @@ export default function Records() {
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
   const [selectedType, setSelectedType] = useState(null);
   const [workerName, setWorkerName] = useState('');
+  const [workerPickerMode, setWorkerPickerMode] = useState(null); // null | 'search' | 'browse'
   const [weightInput, setWeightInput] = useState('');
   const [tipsInput, setTipsInput] = useState('');
 
@@ -47,6 +71,13 @@ export default function Records() {
       record.worker.toLowerCase().includes(normalizedQuery);
     return matchesCategory && matchesQuery;
   });
+
+  const matchingWorkers =
+    workerPickerMode === 'browse'
+      ? WORKER_DIRECTORY
+      : WORKER_DIRECTORY.filter((name) =>
+          name.toLowerCase().includes(workerName.trim().toLowerCase())
+        );
 
   const formatWeight = (lbs) => {
     if (weightUnit === 'g') {
@@ -63,8 +94,19 @@ export default function Records() {
   const closeModal = () => {
     setSelectedType(null);
     setWorkerName('');
+    setWorkerPickerMode(null);
     setWeightInput('');
     setTipsInput('');
+  };
+
+  const handleWorkerInputChange = (value) => {
+    setWorkerName(value);
+    setWorkerPickerMode(value.trim() ? 'search' : null);
+  };
+
+  const handleSelectWorker = (name) => {
+    setWorkerName(name);
+    setWorkerPickerMode(null);
   };
 
   const handleAddRecord = (e) => {
@@ -234,7 +276,10 @@ export default function Records() {
           aria-label={`New ${CATEGORY_LABELS[selectedType]} Record`}
           onClick={closeModal}
         >
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className={`modal-card ${MODAL_THEME_CLASSES[selectedType] || ''}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <div className="modal-title-group">
                 <h3 className="modal-title">New Record</h3>
@@ -252,17 +297,53 @@ export default function Records() {
             </div>
 
             <form className="modal-form" onSubmit={handleAddRecord}>
-              <label className="modal-field">
-                <span>Worker&apos;s Name</span>
-                <input
-                  type="text"
-                  placeholder="Enter worker's name"
-                  value={workerName}
-                  onChange={(e) => setWorkerName(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </label>
+              <div className="modal-field modal-field--worker">
+                <div className="modal-field-top">
+                  <span>Worker&apos;s Name</span>
+                  <button
+                    type="button"
+                    className="select-worker-btn"
+                    onClick={() =>
+                      setWorkerPickerMode((prev) =>
+                        prev === 'browse' ? null : 'browse'
+                      )
+                    }
+                  >
+                    Select worker
+                  </button>
+                </div>
+
+                <div className="worker-input-wrap">
+                  <SearchIcon />
+                  <input
+                    type="text"
+                    placeholder="Type or select worker's name"
+                    value={workerName}
+                    onChange={(e) => handleWorkerInputChange(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </div>
+
+                {workerPickerMode && (
+                  <div className="worker-picker-popover" role="listbox">
+                    {matchingWorkers.length === 0 ? (
+                      <div className="worker-picker-empty">No matching workers</div>
+                    ) : (
+                      matchingWorkers.map((name) => (
+                        <button
+                          type="button"
+                          key={name}
+                          className="worker-picker-item"
+                          onClick={() => handleSelectWorker(name)}
+                        >
+                          {name}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
 
               <label className="modal-field">
                 <span>Weight ({weightUnit})</span>
