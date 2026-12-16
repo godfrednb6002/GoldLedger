@@ -58,20 +58,20 @@ export const ACTIVITY_DAYS = [
 
 export const TOP_CUSTOMERS = [
   {
-    id: 'adem-barnes',
-    initials: 'AB',
-    avatarClass: 'avatar-adem',
-    name: 'Adem Barnes',
-    company: 'TechNova Inc.',
-    orders: 185,
-  },
-  {
     id: 'issac-bowman',
     initials: 'IB',
     avatarClass: 'avatar-issac',
     name: 'Issac Bowman',
     company: 'AeroSupply Co.',
-    orders: 210,
+    weightLbs: 210,
+  },
+  {
+    id: 'adem-barnes',
+    initials: 'AB',
+    avatarClass: 'avatar-adem',
+    name: 'Adem Barnes',
+    company: 'TechNova Inc.',
+    weightLbs: 185,
   },
 ];
 

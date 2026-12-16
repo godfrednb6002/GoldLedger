@@ -3,7 +3,7 @@ import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
 import { SearchIcon } from './Icons.jsx';
 
 export default function OrdersPanel({ searchQuery, onSearchChange }) {
-  const [activeFilter, setActiveFilter] = useState('chops');
+  const [activeFilter, setActiveFilter] = useState('all');
   const [searchOpen, setSearchOpen] = useState(false);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
