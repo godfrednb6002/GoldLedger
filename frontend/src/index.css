@@ -955,8 +955,9 @@ button {
   padding: 0 22px;
   display: inline-flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 10px;
+  font-weight: 700;
 }
 
 .type-dropdown-menu {
