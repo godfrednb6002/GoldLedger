@@ -12,22 +12,22 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
     const matchesQuery =
       normalizedQuery === '' ||
       order.id.toLowerCase().includes(normalizedQuery) ||
-      order.address.toLowerCase().includes(normalizedQuery);
+      order.worker.toLowerCase().includes(normalizedQuery);
     return matchesCategory && matchesQuery;
   });
 
   return (
-    <section className="panel orders-panel" aria-label="Orders">
+    <section className="panel orders-panel" aria-label="Most recent records">
       <div className="panel-header">
-        <h2 className="panel-title">Orders</h2>
+        <h2 className="panel-title">Most recent records</h2>
 
         <div className="orders-search">
           {searchOpen && (
             <input
               type="text"
               className="orders-search-input"
-              placeholder="Search orders..."
-              aria-label="Search orders"
+              placeholder="Search records..."
+              aria-label="Search records"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               autoFocus
@@ -35,7 +35,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
           )}
           <button
             className="icon-circle-btn"
-            aria-label="Toggle order search"
+            aria-label="Toggle record search"
             onClick={() => {
               if (searchOpen && searchQuery) {
                 onSearchChange('');
@@ -48,7 +48,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
         </div>
       </div>
 
-      <div className="filter-tabs" role="tablist" aria-label="Order status filters">
+      <div className="filter-tabs" role="tablist" aria-label="Record filters">
         {FILTER_TABS.map((tab) => {
           const isActive = activeFilter === tab.key;
           return (
@@ -70,34 +70,28 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
         <table className="orders-table">
           <thead>
             <tr>
-              <th>Order ID</th>
-              <th>Delivery address</th>
-              <th>Expires</th>
-              <th>Status</th>
+              <th>Record ID</th>
+              <th>Worker&apos;s Name</th>
+              <th>Time</th>
+              <th>Tips</th>
             </tr>
           </thead>
           <tbody>
             {filteredOrders.length === 0 ? (
               <tr>
                 <td colSpan={4} className="empty-state">
-                  No matching orders found.
+                  No matching records found.
                 </td>
               </tr>
             ) : (
               filteredOrders.map((order) => (
                 <tr key={order.id}>
                   <td>{order.id}</td>
-                  <td>{order.address}</td>
-                  <td>{order.expires}</td>
+                  <td>{order.worker}</td>
+                  <td>{order.time}</td>
                   <td>
-                    <span
-                      className={`status-pill ${
-                        order.status === 'In transit'
-                          ? 'status-pill--transit'
-                          : 'status-pill--picked'
-                      }`}
-                    >
-                      {order.status}
+                    <span className="status-pill status-pill--transit">
+                      {order.tips}
                     </span>
                   </td>
                 </tr>

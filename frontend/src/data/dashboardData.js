@@ -76,16 +76,16 @@ export const TOP_CUSTOMERS = [
 ];
 
 export const ORDERS = [
-  { id: '#10234', address: '47 Maple Ave, Cambridge', expires: '12 Jun', status: 'Picked up', category: 'chops' },
-  { id: '#10452', address: '99 Ocean Rd, Brooklyn, NY', expires: '15 Jun', status: 'In transit', category: 'chops' },
-  { id: '#10419', address: '22 Palm St, San Diego', expires: '13 Jun', status: 'Picked up', category: 'chops' },
-  { id: '#10054', address: '91 2nd Ave, Portland', expires: '15 Jun', status: 'In transit', category: 'chops' },
-  { id: '#10429', address: '21 King Rd, Ottawa', expires: '20 Jun', status: 'In transit', category: 'chops' },
-  { id: '#10032', address: '79 Lakeshore Blvd, Kelowna', expires: '21 Jun', status: 'In transit', category: 'chops' },
-  { id: '#10543', address: '505 Elm St, Austin, TX', expires: '17 Jun', status: 'Picked up', category: 'chops' },
-  { id: '#10387', address: '7 Oxford Rd, Birmingham', expires: '22 Jun', status: 'In transit', category: 'chops' },
-  { id: '#10198', address: '88 Pinehurst Way, Denver, CO', expires: '19 Jun', status: 'Pay Out', category: 'payout' },
-  { id: '#10009', address: '302 Harbor View, Boston, MA', expires: '11 Jun', status: 'Chops paid', category: 'chops-paid' },
+  { id: '#10234', worker: 'Kwame Mensah', time: '09:15 AM', tips: 'GHS 45', category: 'chops' },
+  { id: '#10452', worker: 'Ama Boateng', time: '10:02 AM', tips: 'GHS 120', category: 'chops' },
+  { id: '#10419', worker: 'Kofi Owusu', time: '10:40 AM', tips: 'GHS 60', category: 'chops' },
+  { id: '#10054', worker: 'Abena Adjei', time: '11:18 AM', tips: 'GHS 95', category: 'chops' },
+  { id: '#10429', worker: 'Yaw Appiah', time: '12:05 PM', tips: 'GHS 150', category: 'chops' },
+  { id: '#10032', worker: 'Efua Darko', time: '01:22 PM', tips: 'GHS 80', category: 'chops' },
+  { id: '#10543', worker: 'Kojo Baffour', time: '02:10 PM', tips: 'GHS 55', category: 'chops' },
+  { id: '#10387', worker: 'Akosua Frimpong', time: '03:45 PM', tips: 'GHS 110', category: 'chops' },
+  { id: '#10198', worker: 'Nana Asante', time: '04:12 PM', tips: 'GHS 75', category: 'payout' },
+  { id: '#10009', worker: 'Esi Tetteh', time: '05:00 PM', tips: 'GHS 130', category: 'chops-paid' },
 ];
 
 export const FILTER_TABS = [
