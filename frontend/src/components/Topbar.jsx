@@ -6,8 +6,8 @@ export default function Topbar() {
       <h1 className="topbar-title">Dashboard</h1>
 
       <div className="topbar-right">
-        <div className="rate-capsule" aria-label="Current rate">
-          <span className="rate-label">current:</span>
+        <div className="rate-capsule" aria-label="Live price">
+          <span className="rate-label">Live price:</span>
           <span className="rate-value">GHS1030/Ib</span>
         </div>
 
