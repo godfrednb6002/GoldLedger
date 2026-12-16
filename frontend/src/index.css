@@ -1319,6 +1319,68 @@ button {
   border-color: #3a3a3c;
 }
 
+.modal-stack {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  max-width: 100%;
+}
+
+.buy-gold-summary {
+  width: 280px;
+  background-color: var(--bg-panel);
+  border: 1px solid rgba(251, 146, 60, 0.45);
+  border-radius: var(--radius-panel);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(251, 146, 60, 0.14);
+}
+
+.summary-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #fb923c;
+  margin-bottom: 14px;
+}
+
+.summary-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.summary-row span:last-child {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.summary-divider {
+  border-top: 1px dashed var(--border-subtle);
+  margin: 14px 0;
+}
+
+.summary-row--highlight span {
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.summary-row--allowed span {
+  color: #fb923c;
+  font-weight: 600;
+}
+
 /* Responsive */
 @media (max-width: 1160px) {
   .kpi-grid {

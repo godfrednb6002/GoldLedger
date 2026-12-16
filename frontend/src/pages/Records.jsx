@@ -62,6 +62,7 @@ export default function Records() {
   const [workerSearch, setWorkerSearch] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [tipsInput, setTipsInput] = useState('');
+  const [amountTakenInput, setAmountTakenInput] = useState('');
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRecords = records.filter((record) => {
@@ -107,6 +108,7 @@ export default function Records() {
     setWorkerSearch('');
     setWeightInput('');
     setTipsInput('');
+    setAmountTakenInput('');
   };
 
   const handleWorkerInputChange = (value) => {
@@ -148,6 +150,25 @@ export default function Records() {
     closeModal();
   };
 
+  const PRICE_PER_POUND = 1030;
+  const numericWeight = parseFloat(weightInput) || 0;
+  const weightInLbs =
+    weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
+  const goldValue = weightInLbs * PRICE_PER_POUND;
+  const chopOwedBefore = workerName.trim() ? 420 : 0;
+  const chopPaidBack = Math.min(goldValue, chopOwedBefore);
+  const chopStillOwed = Math.max(0, chopOwedBefore - chopPaidBack);
+  const amountToBePaid = Math.max(0, goldValue - chopPaidBack);
+  const parsedAmountTaken = parseFloat(amountTakenInput);
+  const hasPartialTake =
+    !Number.isNaN(parsedAmountTaken) &&
+    parsedAmountTaken >= 0 &&
+    parsedAmountTaken < amountToBePaid &&
+    amountToBePaid > 0;
+  const amountAllowedByWorker = hasPartialTake
+    ? amountToBePaid - parsedAmountTaken
+    : 0;
+
   return (
     <main className="dashboard-content">
       <section className="panel records-page-panel" aria-label="Records Management">
@@ -160,7 +181,26 @@ export default function Records() {
                   ? records.length
                   : records.filter((r) => r.category === tab.key).length;
 
-              return (
+              const PRICE_PER_POUND = 1030;
+  const numericWeight = parseFloat(weightInput) || 0;
+  const weightInLbs =
+    weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
+  const goldValue = weightInLbs * PRICE_PER_POUND;
+  const chopOwedBefore = workerName.trim() ? 420 : 0;
+  const chopPaidBack = Math.min(goldValue, chopOwedBefore);
+  const chopStillOwed = Math.max(0, chopOwedBefore - chopPaidBack);
+  const amountToBePaid = Math.max(0, goldValue - chopPaidBack);
+  const parsedAmountTaken = parseFloat(amountTakenInput);
+  const hasPartialTake =
+    !Number.isNaN(parsedAmountTaken) &&
+    parsedAmountTaken >= 0 &&
+    parsedAmountTaken < amountToBePaid &&
+    amountToBePaid > 0;
+  const amountAllowedByWorker = hasPartialTake
+    ? amountToBePaid - parsedAmountTaken
+    : 0;
+
+  return (
                 <button
                   key={tab.key}
                   className={`filter-tab ${isActive ? 'active' : ''}`}
@@ -414,6 +454,20 @@ export default function Records() {
                 />
               </label>
 
+              {selectedType === 'payout' && (
+                <label className="modal-field">
+                  <span>Amount Taken by Worker (GHS, optional)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder={amountToBePaid.toFixed(2)}
+                    value={amountTakenInput}
+                    onChange={(e) => setAmountTakenInput(e.target.value)}
+                  />
+                </label>
+              )}
+
               <div className="modal-actions">
                 <button
                   type="button"
@@ -428,6 +482,53 @@ export default function Records() {
               </div>
             </form>
           </div>
+
+          {selectedType === 'payout' && (
+            <aside className="buy-gold-summary" aria-label="Buy Gold Summary">
+              <h4 className="summary-title">Summary</h4>
+              <div className="summary-rows">
+                <div className="summary-row">
+                  <span>Weight:</span>
+                  <span>{weightInLbs.toFixed(2)} lbs</span>
+                </div>
+                <div className="summary-row">
+                  <span>Price per pound:</span>
+                  <span>GHS {PRICE_PER_POUND.toFixed(2)}</span>
+                </div>
+                <div className="summary-row">
+                  <span>Gold value:</span>
+                  <span>GHS {goldValue.toFixed(2)}</span>
+                </div>
+                <div className="summary-row">
+                  <span>Chop owed before:</span>
+                  <span>GHS {chopOwedBefore.toFixed(2)}</span>
+                </div>
+                <div className="summary-row">
+                  <span>Chop paid back:</span>
+                  <span>GHS {chopPaidBack.toFixed(2)}</span>
+                </div>
+                <div className="summary-row">
+                  <span>Chop still owed:</span>
+                  <span>GHS {chopStillOwed.toFixed(2)}</span>
+                </div>
+              </div>
+
+              <div className="summary-divider" />
+
+              <div className="summary-rows">
+                <div className="summary-row summary-row--highlight">
+                  <span>Amount to be paid:</span>
+                  <span>GHS {amountToBePaid.toFixed(2)}</span>
+                </div>
+                {hasPartialTake && (
+                  <div className="summary-row summary-row--allowed">
+                    <span>Amount allowed by worker:</span>
+                    <span>GHS {amountAllowedByWorker.toFixed(2)}</span>
+                  </div>
+                )}
+              </div>
+            </aside>
+          )}
         </div>
       )}
     </main>
