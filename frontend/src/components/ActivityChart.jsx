@@ -52,6 +52,7 @@ export default function ActivityChart() {
                       className={`bar-tooltip ${
                         tooltipVisible ? '' : 'bar-tooltip--hidden'
                       }`}
+                      style={{ bottom: `calc(${heightPct}% + 6px)` }}
                     >
                       <span className="bar-tooltip-date">{item.date}</span>
                       <span className="bar-tooltip-count">{item.orders} orders</span>

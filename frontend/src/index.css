@@ -455,9 +455,9 @@ button {
 
 .kpi-body {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .kpi-value {
@@ -607,7 +607,6 @@ button {
 
 .bar-tooltip {
   position: absolute;
-  bottom: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
   background-color: #ffffff;
