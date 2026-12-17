@@ -130,7 +130,7 @@ export default function App() {
         ) : activeNav === 'workers' ? (
           <Workers />
         ) : activeNav === 'settings' ? (
-          <Settings />
+          <Settings isAdmin={currentUser.role === 'admin'} />
         ) : (
           <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
         )}

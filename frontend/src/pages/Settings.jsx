@@ -32,7 +32,7 @@ const downloadCsv = (filename, rows) => {
   URL.revokeObjectURL(url);
 };
 
-export default function Settings() {
+export default function Settings({ isAdmin }) {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [saved, setSaved] = useState(false);
 
@@ -142,30 +142,32 @@ export default function Settings() {
             </label>
           </div>
 
-          <div className="settings-section">
-            <h3 className="settings-section-title">Data</h3>
+          {isAdmin && (
+            <div className="settings-section">
+              <h3 className="settings-section-title">Data</h3>
 
-            <p className="csv-hint">
-              Download your data as a CSV file.
-            </p>
+              <p className="csv-hint">
+                Download your data as a CSV file.
+              </p>
 
-            <div className="settings-actions">
-              <button
-                type="button"
-                className="secondary-pill-btn"
-                onClick={handleExportRecords}
-              >
-                Export records CSV
-              </button>
-              <button
-                type="button"
-                className="secondary-pill-btn"
-                onClick={handleExportWorkers}
-              >
-                Export workers CSV
-              </button>
+              <div className="settings-actions">
+                <button
+                  type="button"
+                  className="secondary-pill-btn"
+                  onClick={handleExportRecords}
+                >
+                  Export records CSV
+                </button>
+                <button
+                  type="button"
+                  className="secondary-pill-btn"
+                  onClick={handleExportWorkers}
+                >
+                  Export workers CSV
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="settings-actions">
             <button type="submit" className="primary-pill-btn">
