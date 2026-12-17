@@ -62,7 +62,7 @@ export default function Records() {
   const [workerSearch, setWorkerSearch] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [tipsInput, setTipsInput] = useState('');
-  const [amountTakenInput, setAmountTakenInput] = useState('');
+  const [amountAllowedInput, setAmountAllowedInput] = useState('');
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRecords = records.filter((record) => {
@@ -108,7 +108,7 @@ export default function Records() {
     setWorkerSearch('');
     setWeightInput('');
     setTipsInput('');
-    setAmountTakenInput('');
+    setAmountAllowedInput('');
   };
 
   const handleWorkerInputChange = (value) => {
@@ -158,16 +158,14 @@ export default function Records() {
   const chopOwedBefore = workerName.trim() ? 420 : 0;
   const chopPaidBack = Math.min(goldValue, chopOwedBefore);
   const chopStillOwed = Math.max(0, chopOwedBefore - chopPaidBack);
-  const amountToBePaid = Math.max(0, goldValue - chopPaidBack);
-  const parsedAmountTaken = parseFloat(amountTakenInput);
-  const hasPartialTake =
-    !Number.isNaN(parsedAmountTaken) &&
-    parsedAmountTaken >= 0 &&
-    parsedAmountTaken < amountToBePaid &&
-    amountToBePaid > 0;
-  const amountAllowedByWorker = hasPartialTake
-    ? amountToBePaid - parsedAmountTaken
-    : 0;
+  const parsedAmountAllowed = parseFloat(amountAllowedInput);
+  const hasAmountAllowed =
+    !Number.isNaN(parsedAmountAllowed) && parsedAmountAllowed > 0;
+  const amountAllowedByWorker = hasAmountAllowed ? parsedAmountAllowed : 0;
+  const amountToBePaid = Math.max(
+    0,
+    goldValue - chopPaidBack - amountAllowedByWorker
+  );
 
   return (
     <main className="dashboard-content">
@@ -189,16 +187,14 @@ export default function Records() {
   const chopOwedBefore = workerName.trim() ? 420 : 0;
   const chopPaidBack = Math.min(goldValue, chopOwedBefore);
   const chopStillOwed = Math.max(0, chopOwedBefore - chopPaidBack);
-  const amountToBePaid = Math.max(0, goldValue - chopPaidBack);
-  const parsedAmountTaken = parseFloat(amountTakenInput);
-  const hasPartialTake =
-    !Number.isNaN(parsedAmountTaken) &&
-    parsedAmountTaken >= 0 &&
-    parsedAmountTaken < amountToBePaid &&
-    amountToBePaid > 0;
-  const amountAllowedByWorker = hasPartialTake
-    ? amountToBePaid - parsedAmountTaken
-    : 0;
+  const parsedAmountAllowed = parseFloat(amountAllowedInput);
+  const hasAmountAllowed =
+    !Number.isNaN(parsedAmountAllowed) && parsedAmountAllowed > 0;
+  const amountAllowedByWorker = hasAmountAllowed ? parsedAmountAllowed : 0;
+  const amountToBePaid = Math.max(
+    0,
+    goldValue - chopPaidBack - amountAllowedByWorker
+  );
 
   return (
                 <button
@@ -456,14 +452,14 @@ export default function Records() {
 
               {selectedType === 'payout' && (
                 <label className="modal-field">
-                  <span>Amount Taken by Worker (GHS, optional)</span>
+                  <span>Amount Allowed (GHS, optional)</span>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
-                    placeholder={amountToBePaid.toFixed(2)}
-                    value={amountTakenInput}
-                    onChange={(e) => setAmountTakenInput(e.target.value)}
+                    placeholder="0.00"
+                    value={amountAllowedInput}
+                    onChange={(e) => setAmountAllowedInput(e.target.value)}
                   />
                 </label>
               )}
@@ -520,7 +516,7 @@ export default function Records() {
                   <span>Amount to be paid:</span>
                   <span>GHS {amountToBePaid.toFixed(2)}</span>
                 </div>
-                {hasPartialTake && (
+                {hasAmountAllowed && (
                   <div className="summary-row summary-row--allowed">
                     <span>Amount allowed by worker:</span>
                     <span>GHS {amountAllowedByWorker.toFixed(2)}</span>
