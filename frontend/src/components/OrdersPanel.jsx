@@ -97,9 +97,13 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
                     <td>{order.worker}</td>
                     <td>GHS {amountPaidValue.toFixed(2)}</td>
                     <td>
-                      <span className="status-pill status-pill--transit">
-                        {tipsValue === null ? '-' : `GHS ${tipsValue.toFixed(2)}`}
-                      </span>
+                      {tipsValue === null ? (
+                        '-'
+                      ) : (
+                        <span className="status-pill status-pill--transit">
+                          GHS {tipsValue.toFixed(2)}
+                        </span>
+                      )}
                     </td>
                     <td>GHS {totalValue.toFixed(2)}</td>
                     <td>{order.dateTime || order.time || '-'}</td>

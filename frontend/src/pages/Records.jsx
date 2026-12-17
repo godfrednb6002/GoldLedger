@@ -393,9 +393,13 @@ export default function Records() {
                       </td>
                       <td>{formatMoney(amountPaidValue)}</td>
                       <td>
-                        <span className="status-pill status-pill--transit">
-                          {tipsValue === null ? '-' : formatMoney(tipsValue)}
-                        </span>
+                        {tipsValue === null ? (
+                          '-'
+                        ) : (
+                          <span className="status-pill status-pill--transit">
+                            {formatMoney(tipsValue)}
+                          </span>
+                        )}
                       </td>
                       {showTotal && <td>{formatMoney(totalValue)}</td>}
                       <td>{record.dateTime || record.time || '-'}</td>
