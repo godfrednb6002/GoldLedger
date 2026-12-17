@@ -48,15 +48,15 @@ const WORKER_DIRECTORY = [
 ];
 
 const parseGhsAmount = (value) => {
-  if (typeof value === 'number') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value !== 'string') return 0;
   const numeric = parseFloat(value.replace(/[^0-9.-]/g, ''));
   return Number.isFinite(numeric) ? numeric : 0;
 };
 
-const INITIAL_RECORDS = ORDERS.map((item, idx) => ({
+const INITIAL_RECORDS = ORDERS.map((item) => ({
   ...item,
-  weightLbs: 18 + idx * 7,
+  weightLbs: typeof item.weightLbs === 'number' ? item.weightLbs : null,
 }));
 
 export default function Records() {
@@ -76,6 +76,7 @@ export default function Records() {
   const [chopDeductionInput, setChopDeductionInput] = useState('');
   const [pricePerPoundInput, setPricePerPoundInput] = useState(String(DEFAULT_PRICE_PER_POUND));
   const [livePriceStatus, setLivePriceStatus] = useState('idle'); // idle | loading | ready | error
+  const [showTotal, setShowTotal] = useState(true);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRecords = records.filter((record) => {
@@ -103,11 +104,19 @@ export default function Records() {
     );
 
   const formatWeight = (lbs) => {
-    if (typeof lbs !== 'number' || Number.isNaN(lbs)) return '—';
+    if (typeof lbs !== 'number' || !Number.isFinite(lbs)) return '-';
     if (weightUnit === 'g') {
       return `${Math.round(lbs * GRAMS_PER_POUND).toLocaleString()} g`;
     }
     return `${lbs.toLocaleString()} lbs`;
+  };
+
+  const formatMoney = (value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '-';
+    return `GHS ${value.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
   };
 
   const handleSelectType = (typeKey) => {
@@ -175,7 +184,7 @@ export default function Records() {
         0,
         records.reduce((total, record) => {
           if (record.worker.toLowerCase() !== selectedWorkerName.toLowerCase()) return total;
-          const amount = parseGhsAmount(record.tips);
+          const amount = parseGhsAmount(record.amountPaid ?? record.tips);
           if (record.category === 'chops') return total + amount;
           if (record.category === 'chops-paid') return total - amount;
           return total;
@@ -297,6 +306,15 @@ export default function Records() {
               <option value="g">g</option>
             </select>
 
+            <label className="hide-total-toggle">
+              <input
+                type="checkbox"
+                checked={!showTotal}
+                onChange={(e) => setShowTotal(!e.target.checked)}
+              />
+              <span>Hide total</span>
+            </label>
+
             <div className="new-record-dropdown">
               <button
                 className="primary-pill-btn new-record-btn"
@@ -330,6 +348,8 @@ export default function Records() {
           </div>
         </div>
 
+        <hr className="records-table-divider" />
+
         <div className="orders-table-wrap">
           <table className="orders-table">
             <thead>
@@ -340,22 +360,23 @@ export default function Records() {
                 <th>Category</th>
                 <th>Amount paid (GHS)</th>
                 <th>Tips (GHS)</th>
-                <th>Total (GHS)</th>
+                {showTotal && <th>Total (GHS)</th>}
                 <th>Date &amp; Time</th>
               </tr>
             </thead>
             <tbody>
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="empty-state">
+                  <td colSpan={showTotal ? 8 : 7} className="empty-state">
                     No matching records found.
                   </td>
                 </tr>
               ) : (
                 filteredRecords.map((record) => {
                   const amountPaidValue = Number(record.amountPaid ?? 0);
-                  const tipsValue = Number(record.tips ?? 0);
-                  const totalValue = amountPaidValue + tipsValue;
+                  const hasTips = record.tips !== null && record.tips !== undefined;
+                  const tipsValue = hasTips ? Number(record.tips) : null;
+                  const totalValue = amountPaidValue + (tipsValue ?? 0);
                   return (
                     <tr key={record.id}>
                       <td>{record.id}</td>
@@ -370,14 +391,14 @@ export default function Records() {
                           {CATEGORY_LABELS[record.category] || record.category}
                         </span>
                       </td>
-                      <td>GHS {amountPaidValue.toFixed(2)}</td>
+                      <td>{formatMoney(amountPaidValue)}</td>
                       <td>
                         <span className="status-pill status-pill--transit">
-                          GHS {tipsValue.toFixed(2)}
+                          {tipsValue === null ? '-' : formatMoney(tipsValue)}
                         </span>
                       </td>
-                      <td>GHS {totalValue.toFixed(2)}</td>
-                      <td>{record.dateTime || record.time || '—'}</td>
+                      {showTotal && <td>{formatMoney(totalValue)}</td>}
+                      <td>{record.dateTime || record.time || '-'}</td>
                     </tr>
                   );
                 })

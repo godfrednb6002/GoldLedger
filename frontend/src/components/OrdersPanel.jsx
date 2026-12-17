@@ -88,8 +88,9 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
             ) : (
               filteredOrders.map((order) => {
                 const amountPaidValue = Number(order.amountPaid ?? 0);
-                const tipsValue = Number(order.tips ?? 0);
-                const totalValue = amountPaidValue + tipsValue;
+                const hasTips = order.tips !== null && order.tips !== undefined;
+                const tipsValue = hasTips ? Number(order.tips) : null;
+                const totalValue = amountPaidValue + (tipsValue ?? 0);
                 return (
                   <tr key={order.id}>
                     <td>{order.id}</td>
@@ -97,11 +98,11 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
                     <td>GHS {amountPaidValue.toFixed(2)}</td>
                     <td>
                       <span className="status-pill status-pill--transit">
-                        GHS {tipsValue.toFixed(2)}
+                        {tipsValue === null ? '-' : `GHS ${tipsValue.toFixed(2)}`}
                       </span>
                     </td>
                     <td>GHS {totalValue.toFixed(2)}</td>
-                    <td>{order.dateTime || order.time || '—'}</td>
+                    <td>{order.dateTime || order.time || '-'}</td>
                   </tr>
                 );
               })

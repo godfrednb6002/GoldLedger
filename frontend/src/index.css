@@ -1554,3 +1554,31 @@ button {
 .modal-checkbox-row.is-disabled input[type='checkbox'] {
   cursor: not-allowed;
 }
+
+.records-table-divider {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 6px 0 22px;
+}
+
+.orders-panel .orders-table thead th,
+.records-page-panel .orders-table thead th {
+  padding-top: 20px;
+}
+
+.hide-total-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hide-total-toggle input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
