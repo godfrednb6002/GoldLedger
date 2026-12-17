@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { fetchGoldPricePerGram } from '../data/goldPrice.js';
+import { fetchGoldPricePerPound } from '../data/goldPrice.js';
 
 const PRICE_REFRESH_INTERVAL = 5 * 60 * 1000;
+const LIVE_PRICE_DIVISOR = 453;
 
 export default function Topbar({ title = 'Dashboard', user }) {
   const [goldPrice, setGoldPrice] = useState(null);
@@ -14,7 +15,7 @@ export default function Topbar({ title = 'Dashboard', user }) {
 
     const updateGoldPrice = async () => {
       try {
-        const price = await fetchGoldPricePerGram(controller.signal);
+        const price = await fetchGoldPricePerPound(controller.signal);
         if (active) {
           setGoldPrice(price);
           setPriceError('');
@@ -52,7 +53,7 @@ export default function Topbar({ title = 'Dashboard', user }) {
       <div className="topbar-right">
         <div
           className="rate-capsule"
-          aria-label="Live gold price in Ghana cedis per gram"
+          aria-label="Live gold price in Ghana cedis per pound"
           title={priceError}
         >
           <span className={`live-dot ${priceStatus === 'error' ? 'live-dot--error' : ''}`} aria-hidden="true" />
@@ -62,10 +63,10 @@ export default function Topbar({ title = 'Dashboard', user }) {
               ? 'Loading...'
               : priceStatus === 'error'
               ? 'Unavailable'
-              : `GHS ${goldPrice.toLocaleString(undefined, {
+              : `GHS ${(goldPrice / LIVE_PRICE_DIVISOR).toLocaleString(undefined, {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
-                })}/g`}
+                })}/Ib`}
           </span>
           <a
             className="rate-attribution"
