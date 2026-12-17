@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TOP_WORKERS } from '../data/dashboardData.js';
+import { getLatestRecordDate, hasRecentActivity, loadRecords } from '../data/recordStore.js';
 import { SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
+const INACTIVITY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
+const STATUS_OPTIONS = ['Active', 'On Leave', 'Stopped Working', 'Not Active'];
+const STATUS_STORAGE_KEY = 'goldledger-worker-statuses';
 
 const INITIAL_WORKERS = [
   ...TOP_WORKERS.map((w, idx) => ({
@@ -33,8 +37,27 @@ const INITIAL_WORKERS = [
   },
 ];
 
+const loadWorkerStatuses = () => {
+  const savedStatuses = localStorage.getItem(STATUS_STORAGE_KEY);
+  if (savedStatuses === null) return {};
+
+  const statuses = JSON.parse(savedStatuses);
+  if (!statuses || Array.isArray(statuses) || typeof statuses !== 'object') {
+    throw new Error('Saved worker statuses must be an object.');
+  }
+  if (Object.values(statuses).some((status) => !STATUS_OPTIONS.includes(status))) {
+    throw new Error('Saved worker statuses contain an unsupported status.');
+  }
+  return statuses;
+};
+
 export default function Workers() {
   const [workers, setWorkers] = useState(INITIAL_WORKERS);
+  const [records] = useState(loadRecords);
+  const [workerStatuses, setWorkerStatuses] = useState(loadWorkerStatuses);
+  const [statusCheckTime, setStatusCheckTime] = useState(() => new Date());
+  const [selectedWorker, setSelectedWorker] = useState(null);
+  const [selectedStatus, setSelectedStatus] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('lbs');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -44,6 +67,27 @@ export default function Workers() {
   const [chopInput, setChopInput] = useState('');
   const [csvFileName, setCsvFileName] = useState('');
   const [csvError, setCsvError] = useState('');
+
+  useEffect(() => {
+    const now = statusCheckTime.getTime();
+    const nextInactivityTime = workers.reduce((nextTime, worker) => {
+      if (workerStatuses[worker.id]) return nextTime;
+      const lastRecord = getLatestRecordDate(worker.name, records);
+      const lastActivity = lastRecord || (worker.createdAt ? new Date(worker.createdAt) : null);
+      if (!lastActivity) return nextTime;
+
+      const inactivityTime = lastActivity.getTime() + INACTIVITY_PERIOD_MS;
+      if (inactivityTime <= now) return nextTime;
+      return nextTime === null ? inactivityTime : Math.min(nextTime, inactivityTime);
+    }, null);
+
+    if (nextInactivityTime === null) return undefined;
+    const timeout = window.setTimeout(
+      () => setStatusCheckTime(new Date()),
+      Math.min(nextInactivityTime - now, 2147483647)
+    );
+    return () => window.clearTimeout(timeout);
+  }, [records, statusCheckTime, workerStatuses, workers]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredWorkers = workers.filter(
@@ -57,6 +101,30 @@ export default function Workers() {
       return `${Math.round(lbs * GRAMS_PER_POUND).toLocaleString()} g`;
     }
     return `${lbs.toLocaleString()} lbs`;
+  };
+
+  const getWorkerStatus = (worker) => {
+    const manualStatus = workerStatuses[worker.id];
+    if (manualStatus) return manualStatus;
+    const lastRecord = getLatestRecordDate(worker.name, records);
+    const lastActivity = lastRecord || (worker.createdAt ? new Date(worker.createdAt) : null);
+    if (!lastActivity) return worker.status || 'Active';
+    return hasRecentActivity(lastActivity)
+      ? 'Active'
+      : 'Not Active';
+  };
+
+  const openStatusEditor = (worker) => {
+    setSelectedWorker(worker);
+    setSelectedStatus(getWorkerStatus(worker));
+  };
+
+  const saveWorkerStatus = (event) => {
+    event.preventDefault();
+    const nextStatuses = { ...workerStatuses, [selectedWorker.id]: selectedStatus };
+    localStorage.setItem(STATUS_STORAGE_KEY, JSON.stringify(nextStatuses));
+    setWorkerStatuses(nextStatuses);
+    setSelectedWorker(null);
   };
 
   const createWorker = (name, weightValue, chopValue) => {
@@ -81,6 +149,7 @@ export default function Workers() {
       weightLbs: Math.round(weightLbs * 100) / 100,
       chopOwned: numericChop,
       recordsCount: 1,
+      createdAt: new Date().toISOString(),
       status: 'Active',
     };
   };
@@ -312,6 +381,54 @@ export default function Workers() {
           </div>
         )}
 
+        {selectedWorker && (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Edit ${selectedWorker.name} status`}
+            onClick={() => setSelectedWorker(null)}
+          >
+            <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+              <div className="modal-header">
+                <h3 className="modal-title">Worker Status</h3>
+                <button
+                  className="icon-circle-btn"
+                  onClick={() => setSelectedWorker(null)}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+              <form className="modal-form" onSubmit={saveWorkerStatus}>
+                <label className="modal-field">
+                  <span>{selectedWorker.name}</span>
+                  <select
+                    value={selectedStatus}
+                    onChange={(event) => setSelectedStatus(event.target.value)}
+                  >
+                    {STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="secondary-pill-btn"
+                    onClick={() => setSelectedWorker(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary-pill-btn">
+                    Save Status
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
         <div className="orders-table-wrap">
           <table className="orders-table">
             <thead>
@@ -331,36 +448,49 @@ export default function Workers() {
                   </td>
                 </tr>
               ) : (
-                filteredWorkers.map((worker) => (
-                  <tr key={worker.id}>
-                    <td>
-                      <div className="customer-info">
-                        <div className={`avatar ${worker.avatarClass}`} aria-hidden="true">
-                          {worker.initials}
+                filteredWorkers.map((worker) => {
+                  const status = getWorkerStatus(worker);
+                  return (
+                    <tr
+                      key={worker.id}
+                      className="worker-row"
+                      onClick={() => openStatusEditor(worker)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          openStatusEditor(worker);
+                        }
+                      }}
+                      tabIndex={0}
+                      aria-label={`Edit status for ${worker.name}`}
+                    >
+                      <td>
+                        <div className="customer-info">
+                          <div className={`avatar ${worker.avatarClass}`} aria-hidden="true">
+                            {worker.initials}
+                          </div>
+                          <span>{worker.name}</span>
                         </div>
-                        <span>{worker.name}</span>
-                      </div>
-                    </td>
-                    <td>{formatWeight(worker.weightLbs)}</td>
-                    <td>
-                      <span className="status-pill status-pill--transit">
-                        GHS {worker.chopOwned.toFixed(2)}
-                      </span>
-                    </td>
-                    <td>{worker.recordsCount}</td>
-                    <td>
-                      <span
-                        className={`status-pill ${
-                          worker.status === 'Active'
-                            ? 'category-pill--paid'
-                            : 'category-pill--payout'
-                        }`}
-                      >
-                        {worker.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td>{formatWeight(worker.weightLbs)}</td>
+                      <td>
+                        <span className="status-pill status-pill--transit">
+                          GHS {worker.chopOwned.toFixed(2)}
+                        </span>
+                      </td>
+                      <td>{worker.recordsCount}</td>
+                      <td>
+                        <span
+                          className={`status-pill worker-status--${status
+                            .toLowerCase()
+                            .replace(/\s+/g, '-')}`}
+                        >
+                          {status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

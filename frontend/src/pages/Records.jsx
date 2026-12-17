@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
+import { FILTER_TABS } from '../data/dashboardData.js';
+import { loadRecords, saveRecords } from '../data/recordStore.js';
 import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
@@ -54,13 +55,8 @@ const parseGhsAmount = (value) => {
   return Number.isFinite(numeric) ? numeric : 0;
 };
 
-const INITIAL_RECORDS = ORDERS.map((item) => ({
-  ...item,
-  weightLbs: typeof item.weightLbs === 'number' ? item.weightLbs : null,
-}));
-
 export default function Records() {
-  const [records, setRecords] = useState(INITIAL_RECORDS);
+  const [records, setRecords] = useState(loadRecords);
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('lbs');
@@ -252,7 +248,9 @@ export default function Records() {
       ...(selectedType === 'payout' ? { pricePerPound } : {}),
     };
 
-    setRecords((prev) => [newRecord, ...prev]);
+    const nextRecords = [newRecord, ...records];
+    saveRecords(nextRecords);
+    setRecords(nextRecords);
     closeModal();
   };
 
