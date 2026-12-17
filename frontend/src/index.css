@@ -808,6 +808,12 @@ button {
 .orders-table-wrap {
   overflow-x: auto;
   flex: 1;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.orders-table-wrap::-webkit-scrollbar {
+  display: none;
 }
 
 .orders-table {
@@ -1210,6 +1216,12 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.worker-picker-list::-webkit-scrollbar {
+  display: none;
 }
 
 .worker-picker-item {
