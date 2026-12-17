@@ -37,9 +37,21 @@ const NAV_ITEMS = [
       </svg>
     ),
   },
+  {
+    key: 'accounts',
+    label: 'Accounts',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="9" cy="8" r="4" />
+        <path d="M3 21v-2a6 6 0 0 1 12 0v2" />
+        <path d="M16 11a4 4 0 0 0 0-6" />
+        <path d="M18 15a5 5 0 0 1 3 4v2" />
+      </svg>
+    ),
+  },
 ];
 
-export default function Sidebar({ activeNav, onSelectNav }) {
+export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
   const [expanded, setExpanded] = useState(false);
   const hoverTimerRef = useRef(null);
 
@@ -73,7 +85,11 @@ export default function Sidebar({ activeNav, onSelectNav }) {
       onMouseLeave={handleMouseLeave}
     >
       <div className="sidebar-top">
-        <a href="#" className="brand-logo" aria-label="GoldLedger Home">
+        <button
+          className="brand-logo"
+          onClick={() => onSelectNav('overview')}
+          aria-label="GoldLedger Dashboard"
+        >
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
             <circle cx="14" cy="14" r="13" fill="#E5FF3B" />
             <circle cx="10" cy="10" r="2" fill="#0D0D0D" />
@@ -82,10 +98,10 @@ export default function Sidebar({ activeNav, onSelectNav }) {
             <circle cx="18.5" cy="16.5" r="1.2" fill="#0D0D0D" />
           </svg>
           {expanded && <span className="brand-name">GoldLedger</span>}
-        </a>
+        </button>
 
         <nav className="nav-group">
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.filter((item) => item.key !== 'accounts' || isAdmin).map((item) => (
             <button
               key={item.key}
               className={`nav-btn ${activeNav === item.key ? 'active' : ''}`}
