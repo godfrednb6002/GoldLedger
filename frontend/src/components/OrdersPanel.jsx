@@ -2,6 +2,18 @@ import { useState } from 'react';
 import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
 import { SearchIcon } from './Icons.jsx';
 
+const CATEGORY_LABELS = {
+  chops: 'Chops given out',
+  payout: 'Buy Gold',
+  'chops-paid': 'Chops paid back',
+};
+
+const CATEGORY_CLASSES = {
+  chops: 'category-pill--chops',
+  payout: 'category-pill--payout',
+  'chops-paid': 'category-pill--paid',
+};
+
 export default function OrdersPanel({ searchQuery, onSearchChange }) {
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -73,7 +85,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
               <th>Record ID</th>
               <th>Worker&apos;s Name</th>
               <th>Time</th>
-              <th>Tips</th>
+              <th>Category</th>
             </tr>
           </thead>
           <tbody>
@@ -90,10 +102,8 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
                   <td>{order.worker}</td>
                   <td>{order.dateTime || order.time || '-'}</td>
                   <td>
-                    <span className="status-pill status-pill--transit">
-                      {order.tips !== null && order.tips !== undefined
-                        ? `GHS ${Number(order.tips).toFixed(2)}`
-                        : '-'}
+                    <span className={`status-pill ${CATEGORY_CLASSES[order.category] || 'status-pill--picked'}`}>
+                      {CATEGORY_LABELS[order.category] || order.category}
                     </span>
                   </td>
                 </tr>
