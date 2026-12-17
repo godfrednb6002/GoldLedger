@@ -22,7 +22,7 @@ export const KPI_CARDS = [
   },
   {
     id: 'chops-paid',
-    title: 'Chops paid',
+    title: 'Chops paid back',
     value: 'GHS 1,850.00',
     delta: '+12% vs yesterday',
     accent: false,
@@ -99,8 +99,8 @@ export const ORDERS = [
 export const FILTER_TABS = [
   { key: 'all', label: 'All', count: 20 },
   { key: 'payout', label: 'Buy Gold', count: 22 },
-  { key: 'chops', label: 'Chops', count: 16 },
-  { key: 'chops-paid', label: 'Chops paid', count: 98 },
+  { key: 'chops', label: 'Chops given out', count: 16 },
+  { key: 'chops-paid', label: 'Chops paid back', count: 98 },
 ];
 
 export const PERIODS = ['This week', 'Last week', 'This month'];

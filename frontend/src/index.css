@@ -1010,8 +1010,8 @@ button {
 
 .modal-card {
   position: relative;
-  width: 100%;
-  max-width: 420px;
+  width: min(420px, 100%);
+  flex: 0 1 420px;
   background-color: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
@@ -1327,7 +1327,10 @@ button {
 }
 
 .buy-gold-summary {
-  width: 280px;
+  min-width: 320px;
+  width: fit-content;
+  max-width: min(560px, calc(100vw - 48px));
+  flex: 0 0 auto;
   background-color: var(--bg-panel);
   border: 1px solid rgba(251, 146, 60, 0.45);
   border-radius: var(--radius-panel);
@@ -1355,14 +1358,22 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 16px;
   font-size: 14px;
   color: var(--text-secondary);
+}
+
+.summary-row span:first-child {
+  flex: 0 0 auto;
 }
 
 .summary-row span:last-child {
   color: var(--text-primary);
   font-weight: 500;
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-divider {
@@ -1388,6 +1399,7 @@ button {
   font-size: 26px;
   line-height: 1.1;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .summary-row--allowed span {
@@ -1435,4 +1447,110 @@ button {
   .customers-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.price-field-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.price-field-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.use-live-price-btn {
+  white-space: nowrap;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.use-live-price-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field-hint {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.field-hint--success {
+  color: #22c55e;
+}
+
+.field-hint--error {
+  color: #ef4444;
+}
+
+@media (max-width: 680px) {
+  .price-field-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 900px) {
+  .modal-stack {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .buy-gold-summary {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+.modal-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.modal-checkbox-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #fb923c;
+  cursor: pointer;
+}
+
+.quick-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.quick-amount-btn {
+  min-width: 44px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-card-inner);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quick-amount-btn:hover {
+  border-color: #4a4a4f;
+  background-color: #2a2a2d;
+}
+
+.modal-checkbox-row.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modal-checkbox-row.is-disabled input[type='checkbox'] {
+  cursor: not-allowed;
 }

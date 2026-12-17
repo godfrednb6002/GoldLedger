@@ -73,7 +73,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
               <th>Record ID</th>
               <th>Worker&apos;s Name</th>
               <th>Time</th>
-              <th>Tips</th>
+              <th>Amount (GHS)</th>
             </tr>
           </thead>
           <tbody>

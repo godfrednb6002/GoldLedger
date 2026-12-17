@@ -3,11 +3,13 @@ import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
 import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
+const TROY_OUNCES_PER_POUND = 14.5833333333;
+const DEFAULT_PRICE_PER_POUND = 1030;
 
 const CATEGORY_LABELS = {
-  chops: 'Chops',
+  chops: 'Chops given out',
   payout: 'Buy Gold',
-  'chops-paid': 'Chops paid',
+  'chops-paid': 'Chops paid back',
 };
 
 const CATEGORY_CLASSES = {
@@ -23,9 +25,9 @@ const MODAL_THEME_CLASSES = {
 };
 
 const RECORD_TYPES = [
-  { key: 'chops', label: 'Chops' },
+  { key: 'chops', label: 'Chops given out' },
   { key: 'payout', label: 'Buy Gold' },
-  { key: 'chops-paid', label: 'Chops paid' },
+  { key: 'chops-paid', label: 'Chops paid back' },
 ];
 
 const WORKER_DIRECTORY = [
@@ -45,6 +47,13 @@ const WORKER_DIRECTORY = [
   'Maame Serwaa',
 ];
 
+const parseGhsAmount = (value) => {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return 0;
+  const numeric = parseFloat(value.replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(numeric) ? numeric : 0;
+};
+
 const INITIAL_RECORDS = ORDERS.map((item, idx) => ({
   ...item,
   weightLbs: 18 + idx * 7,
@@ -61,8 +70,12 @@ export default function Records() {
   const [workerPickerMode, setWorkerPickerMode] = useState(null); // null | 'search' | 'browse'
   const [workerSearch, setWorkerSearch] = useState('');
   const [weightInput, setWeightInput] = useState('');
-  const [tipsInput, setTipsInput] = useState('');
+  const [amountInput, setAmountInput] = useState('');
   const [amountAllowedInput, setAmountAllowedInput] = useState('');
+  const [payChop, setPayChop] = useState(false);
+  const [chopDeductionInput, setChopDeductionInput] = useState('');
+  const [pricePerPoundInput, setPricePerPoundInput] = useState(String(DEFAULT_PRICE_PER_POUND));
+  const [livePriceStatus, setLivePriceStatus] = useState('idle'); // idle | loading | ready | error
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRecords = records.filter((record) => {
@@ -90,6 +103,7 @@ export default function Records() {
     );
 
   const formatWeight = (lbs) => {
+    if (typeof lbs !== 'number' || Number.isNaN(lbs)) return '—';
     if (weightUnit === 'g') {
       return `${Math.round(lbs * GRAMS_PER_POUND).toLocaleString()} g`;
     }
@@ -99,6 +113,27 @@ export default function Records() {
   const handleSelectType = (typeKey) => {
     setSelectedType(typeKey);
     setTypeMenuOpen(false);
+    setAmountInput('');
+  };
+
+  const handleUseLivePrice = async () => {
+    setLivePriceStatus('loading');
+    try {
+      const response = await fetch(
+        'https://data-asg.goldprice.org/dbXRates/GHS'
+      );
+      if (!response.ok) throw new Error('Failed to fetch live price');
+      const data = await response.json();
+      const xauPrice = data?.items?.[0]?.xauPrice;
+      if (typeof xauPrice !== 'number' || !Number.isFinite(xauPrice)) {
+        throw new Error('Invalid live price data');
+      }
+      const livePerPound = xauPrice * TROY_OUNCES_PER_POUND;
+      setPricePerPoundInput(livePerPound.toFixed(2));
+      setLivePriceStatus('ready');
+    } catch {
+      setLivePriceStatus('error');
+    }
   };
 
   const closeModal = () => {
@@ -107,56 +142,60 @@ export default function Records() {
     setWorkerPickerMode(null);
     setWorkerSearch('');
     setWeightInput('');
-    setTipsInput('');
+    setAmountInput('');
     setAmountAllowedInput('');
+    setPayChop(false);
+    setChopDeductionInput('');
+    setPricePerPoundInput(String(DEFAULT_PRICE_PER_POUND));
+    setLivePriceStatus('idle');
   };
 
   const handleWorkerInputChange = (value) => {
     setWorkerName(value);
     setWorkerPickerMode(value.trim() ? 'search' : null);
+    setPayChop(false);
+    setChopDeductionInput('');
   };
 
   const handleSelectWorker = (name) => {
     setWorkerName(name);
     setWorkerPickerMode(null);
     setWorkerSearch('');
+    setPayChop(false);
+    setChopDeductionInput('');
   };
 
-  const handleAddRecord = (e) => {
-    e.preventDefault();
-    if (!workerName.trim() || !selectedType) return;
+  const trimmedWorkerName = workerName.trim();
+  const selectedWorkerName =
+    trimmedWorkerName &&
+    WORKER_DIRECTORY.find((name) => name.toLowerCase() === trimmedWorkerName.toLowerCase());
 
-    const numericWeight = parseFloat(weightInput) || 0;
-    const weightLbs =
-      weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
-    const numericTips = parseFloat(tipsInput) || 0;
-    const nextId = `#${10600 + records.length}`;
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const chopOwedBefore = selectedWorkerName
+    ? Math.max(
+        0,
+        records.reduce((total, record) => {
+          if (record.worker.toLowerCase() !== selectedWorkerName.toLowerCase()) return total;
+          const amount = parseGhsAmount(record.tips);
+          if (record.category === 'chops') return total + amount;
+          if (record.category === 'chops-paid') return total - amount;
+          return total;
+        }, 0)
+      )
+    : 0;
+  const canPayChop = chopOwedBefore > 0;
+  const effectivePayChop = payChop && canPayChop;
 
-    const newRecord = {
-      id: nextId,
-      worker: workerName.trim(),
-      weightLbs: Math.round(weightLbs * 100) / 100,
-      time: timeStr,
-      tips: `GHS ${numericTips.toFixed(2)}`,
-      category: selectedType,
-    };
-
-    setRecords((prev) => [newRecord, ...prev]);
-    closeModal();
-  };
-
-  const PRICE_PER_POUND = 1030;
+  const pricePerPound = parseFloat(pricePerPoundInput) || 0;
   const numericWeight = parseFloat(weightInput) || 0;
   const weightInLbs =
     weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
-  const goldValue = weightInLbs * PRICE_PER_POUND;
-  const chopOwedBefore = workerName.trim() ? 420 : 0;
-  const chopPaidBack = Math.min(goldValue, chopOwedBefore);
+  const goldValue = weightInLbs * pricePerPound;
+  const parsedChopDeduction = parseFloat(chopDeductionInput);
+  const chopDeductionAmount =
+    effectivePayChop && !Number.isNaN(parsedChopDeduction) && parsedChopDeduction > 0
+      ? parsedChopDeduction
+      : 0;
+  const chopPaidBack = Math.min(goldValue, chopDeductionAmount, chopOwedBefore);
   const chopStillOwed = Math.max(0, chopOwedBefore - chopPaidBack);
   const parsedAmountAllowed = parseFloat(amountAllowedInput);
   const hasAmountAllowed =
@@ -166,6 +205,43 @@ export default function Records() {
     0,
     goldValue - chopPaidBack - amountAllowedByWorker
   );
+
+  const handleAddRecord = (e) => {
+    e.preventDefault();
+    if (!workerName.trim() || !selectedType) return;
+
+    const numericWeightValue = parseFloat(weightInput) || 0;
+    const weightLbs =
+      weightUnit === 'g' ? numericWeightValue / GRAMS_PER_POUND : numericWeightValue;
+    const numericAmount = parseFloat(amountInput) || 0;
+    const numericAmountAllowed = parseFloat(amountAllowedInput) || 0;
+    const nextId = `#${10600 + records.length}`;
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const isChopsRecord = selectedType === 'chops' || selectedType === 'chops-paid';
+    const recordAmount =
+      selectedType === 'payout' ? numericAmountAllowed : numericAmount;
+
+    const newRecord = {
+      id: nextId,
+      worker: workerName.trim(),
+      ...(selectedType === 'payout'
+        ? { weightLbs: Math.round(weightLbs * 100) / 100 }
+        : {}),
+      time: timeStr,
+      tips: `GHS ${recordAmount.toFixed(2)}`,
+      category: selectedType,
+      ...(isChopsRecord ? { amount: numericAmount } : {}),
+      ...(selectedType === 'payout' ? { pricePerPound } : {}),
+    };
+
+    setRecords((prev) => [newRecord, ...prev]);
+    closeModal();
+  };
 
   return (
     <main className="dashboard-content">
@@ -179,24 +255,7 @@ export default function Records() {
                   ? records.length
                   : records.filter((r) => r.category === tab.key).length;
 
-              const PRICE_PER_POUND = 1030;
-  const numericWeight = parseFloat(weightInput) || 0;
-  const weightInLbs =
-    weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
-  const goldValue = weightInLbs * PRICE_PER_POUND;
-  const chopOwedBefore = workerName.trim() ? 420 : 0;
-  const chopPaidBack = Math.min(goldValue, chopOwedBefore);
-  const chopStillOwed = Math.max(0, chopOwedBefore - chopPaidBack);
-  const parsedAmountAllowed = parseFloat(amountAllowedInput);
-  const hasAmountAllowed =
-    !Number.isNaN(parsedAmountAllowed) && parsedAmountAllowed > 0;
-  const amountAllowedByWorker = hasAmountAllowed ? parsedAmountAllowed : 0;
-  const amountToBePaid = Math.max(
-    0,
-    goldValue - chopPaidBack - amountAllowedByWorker
-  );
-
-  return (
+              return (
                 <button
                   key={tab.key}
                   className={`filter-tab ${isActive ? 'active' : ''}`}
@@ -276,7 +335,7 @@ export default function Records() {
                 <th>Weight ({weightUnit})</th>
                 <th>Time</th>
                 <th>Category</th>
-                <th>Tips</th>
+                <th>Amount (GHS)</th>
               </tr>
             </thead>
             <tbody>
@@ -424,44 +483,163 @@ export default function Records() {
                 )}
               </div>
 
-              <label className="modal-field">
-                <span>Weight ({weightUnit})</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder={`Enter weight in ${weightUnit}`}
-                  value={weightInput}
-                  onChange={(e) => setWeightInput(e.target.value)}
-                  required
-                />
-              </label>
-
-              <label className="modal-field">
-                <span>Tips (GHS)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={tipsInput}
-                  onChange={(e) => setTipsInput(e.target.value)}
-                  required
-                />
-              </label>
-
               {selectedType === 'payout' && (
                 <label className="modal-field">
-                  <span>Amount Allowed (GHS, optional)</span>
+                  <span>Weight ({weightUnit})</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder={`Enter weight in ${weightUnit}`}
+                    value={weightInput}
+                    onChange={(e) => setWeightInput(e.target.value)}
+                    required
+                  />
+                </label>
+              )}
+
+              {selectedType === 'chops' && (
+                <div className="modal-field">
+                  <span>Amount taken (GHS)</span>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     placeholder="0.00"
-                    value={amountAllowedInput}
-                    onChange={(e) => setAmountAllowedInput(e.target.value)}
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    required
                   />
-                </label>
+                  <div className="quick-amounts" aria-label="Quick amount buttons">
+                    {[10, 20, 30, 40, 50, 100, 200].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        className="quick-amount-btn"
+                        onClick={() =>
+                          setAmountInput((prev) => String((parseFloat(prev) || 0) + amt))
+                        }
+                      >
+                        +{amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedType === 'chops-paid' && (
+                <div className="modal-field">
+                  <span>Amount paid (GHS)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    required
+                  />
+                  <div className="quick-amounts" aria-label="Quick amount buttons">
+                    {[10, 20, 30, 40, 50, 100, 200].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        className="quick-amount-btn"
+                        onClick={() =>
+                          setAmountInput((prev) => String((parseFloat(prev) || 0) + amt))
+                        }
+                      >
+                        +{amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedType === 'payout' && (
+                <>
+                  <label className="modal-field">
+                    <span>Price per pound (GHS)</span>
+                    <div className="price-field-row">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={pricePerPoundInput}
+                        onChange={(e) => {
+                          setPricePerPoundInput(e.target.value);
+                          setLivePriceStatus('idle');
+                        }}
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="secondary-pill-btn use-live-price-btn"
+                        onClick={handleUseLivePrice}
+                        disabled={livePriceStatus === 'loading'}
+                      >
+                        {livePriceStatus === 'loading' ? 'Fetching...' : 'Use live price'}
+                      </button>
+                    </div>
+                    {livePriceStatus === 'ready' && (
+                      <span className="field-hint field-hint--success">Live price applied.</span>
+                    )}
+                    {livePriceStatus === 'error' && (
+                      <span className="field-hint field-hint--error">Could not fetch live price.</span>
+                    )}
+                  </label>
+
+                  <label className="modal-field">
+                    <span>Amount Allowed (GHS, optional)</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={amountAllowedInput}
+                      onChange={(e) => setAmountAllowedInput(e.target.value)}
+                    />
+                  </label>
+
+                  <label className={`modal-checkbox-row ${!canPayChop ? 'is-disabled' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={effectivePayChop}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setPayChop(checked);
+                        if (!checked) setChopDeductionInput('');
+                      }}
+                      disabled={!canPayChop}
+                    />
+                    <span>Pay chop</span>
+                  </label>
+
+                  {effectivePayChop && (
+                    <div className="modal-field">
+                      <div className="modal-field-top">
+                        <span>Amount to deduct (GHS)</span>
+                        <button
+                          type="button"
+                          className="select-worker-btn"
+                          onClick={() => setChopDeductionInput(chopOwedBefore.toFixed(2))}
+                        >
+                          Pay all
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={chopDeductionInput}
+                        onChange={(e) => setChopDeductionInput(e.target.value)}
+                        required
+                      />
+                    </div>
+                  )}
+                </>
               )}
 
               <div className="modal-actions">
@@ -489,7 +667,7 @@ export default function Records() {
                 </div>
                 <div className="summary-row">
                   <span>Price per pound:</span>
-                  <span>GHS {PRICE_PER_POUND.toFixed(2)}</span>
+                  <span>GHS {pricePerPound.toFixed(2)}</span>
                 </div>
                 <div className="summary-row">
                   <span>Gold value:</span>
