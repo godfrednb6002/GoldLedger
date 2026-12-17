@@ -1,12 +1,35 @@
 import { useState } from 'react';
+import { ORDERS, TOP_WORKERS } from '../data/dashboardData.js';
 
 const DEFAULT_SETTINGS = {
   shopName: 'GoldLedger',
   currency: 'GHS',
   pricePerPound: '1030',
   weightUnit: 'lbs',
-  emailNotifications: true,
-  dailySummary: false,
+};
+
+const CATEGORY_LABELS = {
+  chops: 'Chops given out',
+  payout: 'Buy Gold',
+  'chops-paid': 'Chops paid back',
+};
+
+const escapeCsv = (value) => {
+  const text = String(value ?? '');
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+const downloadCsv = (filename, rows) => {
+  const csv = rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
 export default function Settings() {
@@ -21,6 +44,48 @@ export default function Settings() {
   const handleSave = (e) => {
     e.preventDefault();
     setSaved(true);
+  };
+
+  const handleExportRecords = () => {
+    const header = [
+      'Record ID',
+      "Worker's Name",
+      'Weight (lbs)',
+      'Category',
+      'Amount paid (GHS)',
+      'Tips (GHS)',
+      'Total (GHS)',
+      'Date & Time',
+    ];
+    const rows = ORDERS.map((order) => {
+      const amountPaid = Number(order.amountPaid ?? 0);
+      const tips = order.tips === null || order.tips === undefined
+        ? '-'
+        : Number(order.tips);
+      return [
+        order.id,
+        order.worker,
+        order.weightLbs ?? '-',
+        CATEGORY_LABELS[order.category] || order.category,
+        amountPaid,
+        tips,
+        amountPaid + (typeof tips === 'number' ? tips : 0),
+        order.dateTime || order.time || '-',
+      ];
+    });
+
+    downloadCsv('goldledger-records.csv', [header, ...rows]);
+  };
+
+  const handleExportWorkers = () => {
+    const header = ['Name', 'Total Weight (lbs)', 'Company'];
+    const rows = TOP_WORKERS.map((worker) => [
+      worker.name,
+      worker.weightLbs,
+      worker.company || '',
+    ]);
+
+    downloadCsv('goldledger-workers.csv', [header, ...rows]);
   };
 
   return (
@@ -78,27 +143,28 @@ export default function Settings() {
           </div>
 
           <div className="settings-section">
-            <h3 className="settings-section-title">Notifications</h3>
+            <h3 className="settings-section-title">Data</h3>
 
-            <label className="modal-checkbox-row">
-              <input
-                type="checkbox"
-                checked={settings.emailNotifications}
-                onChange={(e) =>
-                  updateField('emailNotifications', e.target.checked)
-                }
-              />
-              <span>Email notifications</span>
-            </label>
+            <p className="csv-hint">
+              Download your data as a CSV file.
+            </p>
 
-            <label className="modal-checkbox-row">
-              <input
-                type="checkbox"
-                checked={settings.dailySummary}
-                onChange={(e) => updateField('dailySummary', e.target.checked)}
-              />
-              <span>Daily summary</span>
-            </label>
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={handleExportRecords}
+              >
+                Export records CSV
+              </button>
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={handleExportWorkers}
+              >
+                Export workers CSV
+              </button>
+            </div>
           </div>
 
           <div className="settings-actions">

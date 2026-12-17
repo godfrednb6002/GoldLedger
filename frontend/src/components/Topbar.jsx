@@ -1,5 +1,3 @@
-import { BellIcon } from './Icons.jsx';
-
 export default function Topbar({ title = 'Dashboard' }) {
   return (
     <header className="topbar">
@@ -11,10 +9,6 @@ export default function Topbar({ title = 'Dashboard' }) {
           <span className="rate-label">Live price:</span>
           <span className="rate-value">GHS 1030.00/Ib</span>
         </div>
-
-        <button className="icon-circle-btn" aria-label="Notifications">
-          <BellIcon />
-        </button>
 
         <div className="user-profile">
           <div className="avatar avatar-zaina" aria-hidden="true">ZR</div>
