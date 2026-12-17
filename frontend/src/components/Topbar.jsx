@@ -6,6 +6,7 @@ const PRICE_REFRESH_INTERVAL = 5 * 60 * 1000;
 export default function Topbar({ title = 'Dashboard', user }) {
   const [goldPrice, setGoldPrice] = useState(null);
   const [priceStatus, setPriceStatus] = useState('loading');
+  const [priceError, setPriceError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -16,10 +17,12 @@ export default function Topbar({ title = 'Dashboard', user }) {
         const price = await fetchGoldPricePerPound(controller.signal);
         if (active) {
           setGoldPrice(price);
+          setPriceError('');
           setPriceStatus('ready');
         }
       } catch (error) {
         if (active && error.name !== 'AbortError') {
+          setPriceError(error.message);
           setPriceStatus('error');
         }
       }
@@ -47,7 +50,11 @@ export default function Topbar({ title = 'Dashboard', user }) {
       <h1 className="topbar-title">{title}</h1>
 
       <div className="topbar-right">
-        <div className="rate-capsule" aria-label="Live gold price in Ghana cedis per pound">
+        <div
+          className="rate-capsule"
+          aria-label="Live gold price in Ghana cedis per pound"
+          title={priceError}
+        >
           <span className={`live-dot ${priceStatus === 'error' ? 'live-dot--error' : ''}`} aria-hidden="true" />
           <span className="rate-label">Live price:</span>
           <span className="rate-value">
@@ -60,6 +67,14 @@ export default function Topbar({ title = 'Dashboard', user }) {
                   maximumFractionDigits: 2,
                 })}/lb`}
           </span>
+          <a
+            className="rate-attribution"
+            href="https://www.exchangerate-api.com"
+            target="_blank"
+            rel="noreferrer"
+          >
+            FX by ExchangeRate-API
+          </a>
         </div>
 
         <div className="user-profile">
