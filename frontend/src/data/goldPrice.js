@@ -2,6 +2,7 @@ const GOLD_PRICE_API_URL = 'https://api.gold-api.com/price/XAU';
 const USD_EXCHANGE_API_URL = 'https://open.er-api.com/v6/latest/USD';
 const USD_TO_GHS_CACHE_KEY = 'goldledger-usd-to-ghs-rate';
 const TROY_OUNCES_PER_POUND = 14.5833333333;
+const GRAMS_PER_POUND = 453;
 
 const loadCachedUsdToGhsRate = () => {
   const cachedValue = localStorage.getItem(USD_TO_GHS_CACHE_KEY);
@@ -77,3 +78,6 @@ export const fetchGoldPricePerPound = async (signal) => {
 
   return pricePerTroyOunceUsd * usdToGhsRate * TROY_OUNCES_PER_POUND;
 };
+
+export const fetchGoldPricePerGram = async (signal) =>
+  (await fetchGoldPricePerPound(signal)) / GRAMS_PER_POUND;
