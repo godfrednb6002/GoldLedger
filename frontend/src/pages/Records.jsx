@@ -511,7 +511,7 @@ export default function Records() {
                     required
                   />
                   <div className="quick-amounts" aria-label="Quick amount buttons">
-                    {[10, 20, 30, 40, 50, 100, 200].map((amt) => (
+                    {[10, 20, 30, 40, 50, 100].map((amt) => (
                       <button
                         key={amt}
                         type="button"
@@ -540,7 +540,7 @@ export default function Records() {
                     required
                   />
                   <div className="quick-amounts" aria-label="Quick amount buttons">
-                    {[10, 20, 30, 40, 50, 100, 200].map((amt) => (
+                    {[10, 20, 30, 40, 50, 100].map((amt) => (
                       <button
                         key={amt}
                         type="button"
