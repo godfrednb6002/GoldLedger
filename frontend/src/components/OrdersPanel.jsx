@@ -72,30 +72,39 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
             <tr>
               <th>Record ID</th>
               <th>Worker&apos;s Name</th>
-              <th>Time</th>
-              <th>Amount (GHS)</th>
+              <th>Amount paid (GHS)</th>
+              <th>Tips (GHS)</th>
+              <th>Total (GHS)</th>
+              <th>Date &amp; Time</th>
             </tr>
           </thead>
           <tbody>
             {filteredOrders.length === 0 ? (
               <tr>
-                <td colSpan={4} className="empty-state">
+                <td colSpan={6} className="empty-state">
                   No matching records found.
                 </td>
               </tr>
             ) : (
-              filteredOrders.map((order) => (
-                <tr key={order.id}>
-                  <td>{order.id}</td>
-                  <td>{order.worker}</td>
-                  <td>{order.time}</td>
-                  <td>
-                    <span className="status-pill status-pill--transit">
-                      {order.tips}
-                    </span>
-                  </td>
-                </tr>
-              ))
+              filteredOrders.map((order) => {
+                const amountPaidValue = Number(order.amountPaid ?? 0);
+                const tipsValue = Number(order.tips ?? 0);
+                const totalValue = amountPaidValue + tipsValue;
+                return (
+                  <tr key={order.id}>
+                    <td>{order.id}</td>
+                    <td>{order.worker}</td>
+                    <td>GHS {amountPaidValue.toFixed(2)}</td>
+                    <td>
+                      <span className="status-pill status-pill--transit">
+                        GHS {tipsValue.toFixed(2)}
+                      </span>
+                    </td>
+                    <td>GHS {totalValue.toFixed(2)}</td>
+                    <td>{order.dateTime || order.time || '—'}</td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

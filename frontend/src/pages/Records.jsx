@@ -217,14 +217,17 @@ export default function Records() {
     const numericAmountAllowed = parseFloat(amountAllowedInput) || 0;
     const nextId = `#${10600 + records.length}`;
     const now = new Date();
-    const timeStr = now.toLocaleTimeString([], {
+    const dateTimeStr = now.toLocaleString([], {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
     });
 
     const isChopsRecord = selectedType === 'chops' || selectedType === 'chops-paid';
-    const recordAmount =
-      selectedType === 'payout' ? numericAmountAllowed : numericAmount;
+    const amountPaid = selectedType === 'payout' ? Math.max(0, amountToBePaid) : numericAmount;
+    const tipsAmount = selectedType === 'payout' ? numericAmountAllowed : 0;
 
     const newRecord = {
       id: nextId,
@@ -232,8 +235,9 @@ export default function Records() {
       ...(selectedType === 'payout'
         ? { weightLbs: Math.round(weightLbs * 100) / 100 }
         : {}),
-      time: timeStr,
-      tips: `GHS ${recordAmount.toFixed(2)}`,
+      dateTime: dateTimeStr,
+      amountPaid,
+      tips: tipsAmount,
       category: selectedType,
       ...(isChopsRecord ? { amount: numericAmount } : {}),
       ...(selectedType === 'payout' ? { pricePerPound } : {}),
@@ -333,41 +337,50 @@ export default function Records() {
                 <th>Record ID</th>
                 <th>Worker&apos;s Name</th>
                 <th>Weight ({weightUnit})</th>
-                <th>Time</th>
                 <th>Category</th>
-                <th>Amount (GHS)</th>
+                <th>Amount paid (GHS)</th>
+                <th>Tips (GHS)</th>
+                <th>Total (GHS)</th>
+                <th>Date &amp; Time</th>
               </tr>
             </thead>
             <tbody>
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="empty-state">
+                  <td colSpan={8} className="empty-state">
                     No matching records found.
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((record) => (
-                  <tr key={record.id}>
-                    <td>{record.id}</td>
-                    <td>{record.worker}</td>
-                    <td>{formatWeight(record.weightLbs)}</td>
-                    <td>{record.time}</td>
-                    <td>
-                      <span
-                        className={`status-pill ${
-                          CATEGORY_CLASSES[record.category] || 'status-pill--picked'
-                        }`}
-                      >
-                        {CATEGORY_LABELS[record.category] || record.category}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="status-pill status-pill--transit">
-                        {record.tips}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                filteredRecords.map((record) => {
+                  const amountPaidValue = Number(record.amountPaid ?? 0);
+                  const tipsValue = Number(record.tips ?? 0);
+                  const totalValue = amountPaidValue + tipsValue;
+                  return (
+                    <tr key={record.id}>
+                      <td>{record.id}</td>
+                      <td>{record.worker}</td>
+                      <td>{formatWeight(record.weightLbs)}</td>
+                      <td>
+                        <span
+                          className={`status-pill ${
+                            CATEGORY_CLASSES[record.category] || 'status-pill--picked'
+                          }`}
+                        >
+                          {CATEGORY_LABELS[record.category] || record.category}
+                        </span>
+                      </td>
+                      <td>GHS {amountPaidValue.toFixed(2)}</td>
+                      <td>
+                        <span className="status-pill status-pill--transit">
+                          GHS {tipsValue.toFixed(2)}
+                        </span>
+                      </td>
+                      <td>GHS {totalValue.toFixed(2)}</td>
+                      <td>{record.dateTime || record.time || '—'}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
