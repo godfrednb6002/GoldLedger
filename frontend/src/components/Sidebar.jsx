@@ -104,7 +104,7 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
           {NAV_ITEMS.filter((item) => item.key !== 'accounts' || isAdmin).map((item) => (
             <button
               key={item.key}
-              className={`nav-btn ${activeNav === item.key ? 'active' : ''}`}
+              className={`nav-btn nav-btn--${item.key} ${activeNav === item.key ? 'active' : ''}`}
               onClick={() => onSelectNav(item.key)}
               title={item.label}
               aria-label={item.label}

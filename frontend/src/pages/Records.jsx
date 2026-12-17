@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { FILTER_TABS } from '../data/dashboardData.js';
 import { loadRecords, saveRecords } from '../data/recordStore.js';
+import { fetchGoldPricePerPound } from '../data/goldPrice.js';
 import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
-const TROY_OUNCES_PER_POUND = 14.5833333333;
 const DEFAULT_PRICE_PER_POUND = 1030;
 
 const CATEGORY_LABELS = {
@@ -124,16 +124,7 @@ export default function Records() {
   const handleUseLivePrice = async () => {
     setLivePriceStatus('loading');
     try {
-      const response = await fetch(
-        'https://data-asg.goldprice.org/dbXRates/GHS'
-      );
-      if (!response.ok) throw new Error('Failed to fetch live price');
-      const data = await response.json();
-      const xauPrice = data?.items?.[0]?.xauPrice;
-      if (typeof xauPrice !== 'number' || !Number.isFinite(xauPrice)) {
-        throw new Error('Invalid live price data');
-      }
-      const livePerPound = xauPrice * TROY_OUNCES_PER_POUND;
+      const livePerPound = await fetchGoldPricePerPound();
       setPricePerPoundInput(livePerPound.toFixed(2));
       setLivePriceStatus('ready');
     } catch {
