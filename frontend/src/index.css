@@ -836,8 +836,15 @@ button {
   border-bottom: none;
 }
 
+.orders-table tbody tr {
+  transition: transform 0.18s ease, background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
 .orders-table tbody tr:hover {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: rgba(255, 255, 255, 0.05);
+  transform: scale(1.015);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .status-pill {
