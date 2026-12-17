@@ -72,44 +72,32 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
             <tr>
               <th>Record ID</th>
               <th>Worker&apos;s Name</th>
-              <th>Amount paid (GHS)</th>
-              <th>Tips (GHS)</th>
-              <th>Total (GHS)</th>
-              <th>Date &amp; Time</th>
+              <th>Time</th>
+              <th>Tips</th>
             </tr>
           </thead>
           <tbody>
             {filteredOrders.length === 0 ? (
               <tr>
-                <td colSpan={6} className="empty-state">
+                <td colSpan={4} className="empty-state">
                   No matching records found.
                 </td>
               </tr>
             ) : (
-              filteredOrders.map((order) => {
-                const amountPaidValue = Number(order.amountPaid ?? 0);
-                const hasTips = order.tips !== null && order.tips !== undefined;
-                const tipsValue = hasTips ? Number(order.tips) : null;
-                const totalValue = amountPaidValue + (tipsValue ?? 0);
-                return (
-                  <tr key={order.id}>
-                    <td>{order.id}</td>
-                    <td>{order.worker}</td>
-                    <td>GHS {amountPaidValue.toFixed(2)}</td>
-                    <td>
-                      {tipsValue === null ? (
-                        '-'
-                      ) : (
-                        <span className="status-pill status-pill--transit">
-                          GHS {tipsValue.toFixed(2)}
-                        </span>
-                      )}
-                    </td>
-                    <td>GHS {totalValue.toFixed(2)}</td>
-                    <td>{order.dateTime || order.time || '-'}</td>
-                  </tr>
-                );
-              })
+              filteredOrders.map((order) => (
+                <tr key={order.id}>
+                  <td>{order.id}</td>
+                  <td>{order.worker}</td>
+                  <td>{order.dateTime || order.time || '-'}</td>
+                  <td>
+                    <span className="status-pill status-pill--transit">
+                      {order.tips !== null && order.tips !== undefined
+                        ? `GHS ${Number(order.tips).toFixed(2)}`
+                        : '-'}
+                    </span>
+                  </td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>
