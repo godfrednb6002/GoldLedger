@@ -226,13 +226,13 @@ export default function Records() {
     const numericAmountAllowed = parseFloat(amountAllowedInput) || 0;
     const nextId = `#${10600 + records.length}`;
     const now = new Date();
-    const dateTimeStr = now.toLocaleString([], {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
+    const pad = (n) => String(n).padStart(2, '0');
+    const dateStr = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+    const timeStr = now.toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
     });
+    const dateTimeStr = `${dateStr} ${timeStr}`;
 
     const isChopsRecord = selectedType === 'chops' || selectedType === 'chops-paid';
     const amountPaid = selectedType === 'payout' ? Math.max(0, amountToBePaid) : numericAmount;

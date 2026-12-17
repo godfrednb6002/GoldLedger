@@ -84,16 +84,16 @@ export const TOP_WORKERS = [
 ];
 
 export const ORDERS = [
-  { id: '#10234', worker: 'Kwame Mensah', dateTime: '2026-04-16 09:15 AM', amountPaid: 45, tips: null, category: 'chops' },
-  { id: '#10452', worker: 'Ama Boateng', dateTime: '2026-04-16 10:02 AM', amountPaid: 120, tips: null, category: 'chops' },
-  { id: '#10419', worker: 'Kofi Owusu', weightLbs: 32, dateTime: '2026-04-16 10:40 AM', amountPaid: 32500, tips: 60, category: 'payout' },
-  { id: '#10054', worker: 'Abena Adjei', dateTime: '2026-04-16 11:18 AM', amountPaid: 95, tips: null, category: 'chops-paid' },
-  { id: '#10429', worker: 'Yaw Appiah', dateTime: '2026-04-16 12:05 PM', amountPaid: 150, tips: null, category: 'chops' },
-  { id: '#10032', worker: 'Efua Darko', weightLbs: 18.5, dateTime: '2026-04-16 01:22 PM', amountPaid: 18400, tips: null, category: 'payout' },
-  { id: '#10543', worker: 'Kojo Baffour', dateTime: '2026-04-16 02:10 PM', amountPaid: 55, tips: null, category: 'chops-paid' },
-  { id: '#10387', worker: 'Akosua Frimpong', weightLbs: 45, dateTime: '2026-04-16 03:45 PM', amountPaid: 45200, tips: 110, category: 'payout' },
-  { id: '#10198', worker: 'Nana Asante', dateTime: '2026-04-16 04:12 PM', amountPaid: 75, tips: null, category: 'chops' },
-  { id: '#10009', worker: 'Esi Tetteh', dateTime: '2026-04-16 05:00 PM', amountPaid: 130, tips: null, category: 'chops-paid' },
+  { id: '#10234', worker: 'Kwame Mensah', dateTime: '16/04/2026 09:15 AM', amountPaid: 45, tips: null, category: 'chops' },
+  { id: '#10452', worker: 'Ama Boateng', dateTime: '16/04/2026 10:02 AM', amountPaid: 120, tips: null, category: 'chops' },
+  { id: '#10419', worker: 'Kofi Owusu', weightLbs: 32, dateTime: '16/04/2026 10:40 AM', amountPaid: 32500, tips: 60, category: 'payout' },
+  { id: '#10054', worker: 'Abena Adjei', dateTime: '16/04/2026 11:18 AM', amountPaid: 95, tips: null, category: 'chops-paid' },
+  { id: '#10429', worker: 'Yaw Appiah', dateTime: '16/04/2026 12:05 PM', amountPaid: 150, tips: null, category: 'chops' },
+  { id: '#10032', worker: 'Efua Darko', weightLbs: 18.5, dateTime: '16/04/2026 01:22 PM', amountPaid: 18400, tips: null, category: 'payout' },
+  { id: '#10543', worker: 'Kojo Baffour', dateTime: '16/04/2026 02:10 PM', amountPaid: 55, tips: null, category: 'chops-paid' },
+  { id: '#10387', worker: 'Akosua Frimpong', weightLbs: 45, dateTime: '16/04/2026 03:45 PM', amountPaid: 45200, tips: 110, category: 'payout' },
+  { id: '#10198', worker: 'Nana Asante', dateTime: '16/04/2026 04:12 PM', amountPaid: 75, tips: null, category: 'chops' },
+  { id: '#10009', worker: 'Esi Tetteh', dateTime: '16/04/2026 05:00 PM', amountPaid: 130, tips: null, category: 'chops-paid' },
 ];
 
 export const FILTER_TABS = [
