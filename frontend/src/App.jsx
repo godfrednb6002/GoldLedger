@@ -4,6 +4,7 @@ import Topbar from './components/Topbar.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Records from './pages/Records.jsx';
 import Workers from './pages/Workers.jsx';
+import Settings from './pages/Settings.jsx';
 
 export default function App() {
   const [activeNav, setActiveNav] = useState('overview');
@@ -14,6 +15,8 @@ export default function App() {
       ? 'Records'
       : activeNav === 'workers'
       ? 'Workers'
+      : activeNav === 'settings'
+      ? 'Settings'
       : 'Dashboard';
 
   return (
@@ -26,6 +29,8 @@ export default function App() {
           <Records />
         ) : activeNav === 'workers' ? (
           <Workers />
+        ) : activeNav === 'settings' ? (
+          <Settings />
         ) : (
           <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
         )}
