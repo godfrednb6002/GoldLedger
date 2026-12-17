@@ -105,7 +105,14 @@ export default function Settings({ isAdmin }) {
                 type="text"
                 value={settings.shopName}
                 onChange={(e) => updateField('shopName', e.target.value)}
+                readOnly={!isAdmin}
+                aria-describedby={!isAdmin ? 'shop-name-permission' : undefined}
               />
+              {!isAdmin && (
+                <span className="field-hint" id="shop-name-permission">
+                  Only admins can edit the shop name.
+                </span>
+              )}
             </label>
 
             <label className="modal-field">
