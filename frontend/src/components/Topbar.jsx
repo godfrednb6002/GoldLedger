@@ -53,7 +53,7 @@ export default function Topbar({ title = 'Dashboard', user }) {
       <div className="topbar-right">
         <div
           className="rate-capsule"
-          aria-label="Live gold price in Ghana cedis per pound"
+          aria-label="Live gold price in Ghana cedis per gram"
           title={priceError}
         >
           <span className={`live-dot ${priceStatus === 'error' ? 'live-dot--error' : ''}`} aria-hidden="true" />
@@ -66,7 +66,7 @@ export default function Topbar({ title = 'Dashboard', user }) {
               : `GHS ${(goldPrice / LIVE_PRICE_DIVISOR).toLocaleString(undefined, {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
-                })}/Ib`}
+                })}/g`}
           </span>
           <a
             className="rate-attribution"
