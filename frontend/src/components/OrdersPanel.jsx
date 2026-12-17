@@ -98,7 +98,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
                     <td>GHS {amountPaidValue.toFixed(2)}</td>
                     <td>
                       {tipsValue === null ? (
-                        '-'
+                        '/'
                       ) : (
                         <span className="status-pill status-pill--transit">
                           GHS {tipsValue.toFixed(2)}
@@ -106,7 +106,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
                       )}
                     </td>
                     <td>GHS {totalValue.toFixed(2)}</td>
-                    <td>{order.dateTime || order.time || '-'}</td>
+                    <td>{order.dateTime || order.time || '/'}</td>
                   </tr>
                 );
               })

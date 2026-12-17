@@ -104,7 +104,7 @@ export default function Records() {
     );
 
   const formatWeight = (lbs) => {
-    if (typeof lbs !== 'number' || !Number.isFinite(lbs)) return '-';
+    if (typeof lbs !== 'number' || !Number.isFinite(lbs)) return '/';
     if (weightUnit === 'g') {
       return `${Math.round(lbs * GRAMS_PER_POUND).toLocaleString()} g`;
     }
@@ -112,7 +112,7 @@ export default function Records() {
   };
 
   const formatMoney = (value) => {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return '-';
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '/';
     return `GHS ${value.toLocaleString(undefined, {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -394,7 +394,7 @@ export default function Records() {
                       <td>{formatMoney(amountPaidValue)}</td>
                       <td>
                         {tipsValue === null ? (
-                          '-'
+                          '/'
                         ) : (
                           <span className="status-pill status-pill--transit">
                             {formatMoney(tipsValue)}
@@ -402,7 +402,7 @@ export default function Records() {
                         )}
                       </td>
                       {showTotal && <td>{formatMoney(totalValue)}</td>}
-                      <td>{record.dateTime || record.time || '-'}</td>
+                      <td>{record.dateTime || record.time || '/'}</td>
                     </tr>
                   );
                 })
