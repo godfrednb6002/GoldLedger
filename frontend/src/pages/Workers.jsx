@@ -37,10 +37,13 @@ export default function Workers() {
   const [workers, setWorkers] = useState(INITIAL_WORKERS);
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('lbs');
-  const [showForm, setShowForm] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [chopInput, setChopInput] = useState('');
+  const [csvFileName, setCsvFileName] = useState('');
+  const [csvError, setCsvError] = useState('');
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredWorkers = workers.filter(
@@ -56,36 +59,77 @@ export default function Workers() {
     return `${lbs.toLocaleString()} lbs`;
   };
 
-  const handleAddWorker = (e) => {
-    e.preventDefault();
-    if (!nameInput.trim()) return;
-
-    const parts = nameInput.trim().split(/\s+/);
+  const createWorker = (name, weightValue, chopValue) => {
+    const trimmedName = name.trim();
+    const parts = trimmedName.split(/\s+/);
     const initials = parts
       .slice(0, 2)
       .map((p) => p[0].toUpperCase())
       .join('');
-    const numericWeight = parseFloat(weightInput) || 0;
+    const numericWeight = parseFloat(weightValue) || 0;
     const weightLbs =
       weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
-    const numericChop = parseFloat(chopInput) || 0;
+    const numericChop = parseFloat(chopValue) || 0;
 
-    const newWorker = {
-      id: `${nameInput.trim().toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`,
+    return {
+      id: `${trimmedName.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 7)}`,
       initials,
       avatarClass: 'avatar-adem',
-      name: nameInput.trim(),
+      name: trimmedName,
       weightLbs: Math.round(weightLbs * 100) / 100,
       chopOwned: numericChop,
       recordsCount: 1,
       status: 'Active',
     };
+  };
 
-    setWorkers((prev) => [newWorker, ...prev]);
+  const handleAddWorker = (e) => {
+    e.preventDefault();
+    if (!nameInput.trim()) return;
+
+    setWorkers((prev) => [createWorker(nameInput, weightInput, chopInput), ...prev]);
     setNameInput('');
     setWeightInput('');
     setChopInput('');
-    setShowForm(false);
+    setShowAddModal(false);
+  };
+
+  const handleCsvImport = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setCsvFileName(file.name);
+    setCsvError('');
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = String(event.target?.result || '').trim();
+      if (!text) {
+        setCsvError('The CSV file is empty.');
+        return;
+      }
+
+      const rows = text.split(/\r?\n/).map((line) => line.split(',').map((cell) => cell.trim()));
+      const dataRows = rows[0].some((cell) => /name/i.test(cell)) ? rows.slice(1) : rows;
+
+      const imported = dataRows
+        .filter((cols) => cols[0])
+        .map((cols) => createWorker(cols[0], cols[1], cols[2]));
+
+      if (imported.length === 0) {
+        setCsvError('No workers found. Expected columns: Name, Weight, Chop Owned.');
+        return;
+      }
+
+      setWorkers((prev) => [...imported, ...prev]);
+      setCsvFileName('');
+      setShowImportModal(false);
+      e.target.value = '';
+    };
+    reader.onerror = () => setCsvError('Could not read the CSV file.');
+    reader.readAsText(file);
   };
 
   return (
@@ -118,43 +162,154 @@ export default function Workers() {
             </select>
 
             <button
-              className="primary-pill-btn"
-              onClick={() => setShowForm((prev) => !prev)}
+              className="secondary-pill-btn"
+              onClick={() => setShowImportModal(true)}
             >
-              {showForm ? 'Cancel' : '+ Add Worker'}
+              Import CSV
+            </button>
+
+            <button
+              className="primary-pill-btn"
+              onClick={() => setShowAddModal(true)}
+            >
+              + Add Worker
             </button>
           </div>
         </div>
 
-        {showForm && (
-          <form className="record-form" onSubmit={handleAddWorker}>
-            <input
-              type="text"
-              placeholder="Worker's Name"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              required
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder={`Total Weight (${weightUnit})`}
-              value={weightInput}
-              onChange={(e) => setWeightInput(e.target.value)}
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="Chop Owned (GHS)"
-              value={chopInput}
-              onChange={(e) => setChopInput(e.target.value)}
-            />
-            <button type="submit" className="primary-pill-btn">
-              Save Worker
-            </button>
-          </form>
+        {showAddModal && (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add Worker"
+            onClick={() => setShowAddModal(false)}
+          >
+            <div
+              className="modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <h3 className="modal-title">Add Worker</h3>
+                <button
+                  className="icon-circle-btn"
+                  onClick={() => setShowAddModal(false)}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <form className="modal-form" onSubmit={handleAddWorker}>
+                <label className="modal-field">
+                  <span>Worker&apos;s Name</span>
+                  <input
+                    type="text"
+                    placeholder="Enter name"
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </label>
+
+                <label className="modal-field">
+                  <span>Total Weight ({weightUnit})</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={weightInput}
+                    onChange={(e) => setWeightInput(e.target.value)}
+                  />
+                </label>
+
+                <label className="modal-field">
+                  <span>Chop Owned (GHS)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={chopInput}
+                    onChange={(e) => setChopInput(e.target.value)}
+                  />
+                </label>
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="secondary-pill-btn"
+                    onClick={() => setShowAddModal(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary-pill-btn">
+                    Save Worker
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {showImportModal && (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Import Workers CSV"
+            onClick={() => setShowImportModal(false)}
+          >
+            <div
+              className="modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <h3 className="modal-title">Import Workers (CSV)</h3>
+                <button
+                  className="icon-circle-btn"
+                  onClick={() => setShowImportModal(false)}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="modal-form">
+                <p className="csv-hint">
+                  CSV format: Name, Total Weight, Chop Owned. The first row can be a header.
+                </p>
+
+                <label className="modal-field">
+                  <span>CSV file</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleCsvImport}
+                  />
+                </label>
+
+                {csvFileName && (
+                  <span className="field-hint">{csvFileName}</span>
+                )}
+                {csvError && (
+                  <span className="field-hint field-hint--error">{csvError}</span>
+                )}
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="secondary-pill-btn"
+                    onClick={() => setShowImportModal(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         <div className="orders-table-wrap">

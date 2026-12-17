@@ -1659,3 +1659,14 @@ button {
   color: #22c55e;
   font-weight: 500;
 }
+
+.csv-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.modal-field input[type='file'] {
+  padding: 8px 12px;
+  height: auto;
+}
