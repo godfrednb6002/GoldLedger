@@ -103,6 +103,38 @@ const createFakePool = () => ({
   },
 });
 
+const createAccountWorkerManagementPool = () => {
+  const pool = createFakePool();
+  const baseQuery = pool.query.bind(pool);
+  pool.query = async (sql, values) => {
+    if (sql.includes('WHERE u.auth_subject = $1')) {
+      const result = await baseQuery(sql, values);
+      return {
+        rows: result.rows.map((row) => row.user_id === MEMBER_ID
+          ? { ...row, status_code: 'approved' }
+          : row),
+      };
+    }
+    if (sql.includes('UPDATE users u') && sql.includes('SET full_name = $1')) {
+      return {
+        rowCount: 1,
+        rows: [{ user_id: values[1], full_name: values[0] }],
+      };
+    }
+    if (sql.includes('UPDATE workers') && sql.includes('SET name = $1')) {
+      return {
+        rowCount: 1,
+        rows: [{ worker_id: values[1], name: values[0] }],
+      };
+    }
+    if (sql.includes('UPDATE workers') && sql.includes('SET deleted_at = now()')) {
+      return { rowCount: 1, rows: [{ worker_id: values[1] }] };
+    }
+    return baseQuery(sql, values);
+  };
+  return pool;
+};
+
 const createRecordMutationPool = () => {
   const pool = createFakePool();
   const baseQuery = pool.query.bind(pool);
@@ -429,4 +461,77 @@ test('permanent account removal is blocked before the retention period', async (
   });
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, 'ACCOUNT_RETENTION');
+});
+
+test('members can rename their own account and administrators can rename other accounts', async (t) => {
+  const { server, baseUrl, adminToken } = await createTestServer(createAccountWorkerManagementPool());
+  t.after(() => server.close());
+
+  const memberRename = await fetch(`${baseUrl}/api/accounts/${MEMBER_ID}/name`, {
+    method: 'PATCH',
+    headers: {
+      authorization: 'Bearer member-token',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Updated Member' }),
+  });
+  assert.equal(memberRename.status, 200);
+  assert.deepEqual(await memberRename.json(), {
+    account: { id: MEMBER_ID, name: 'Updated Member' },
+  });
+
+  const forbiddenRename = await fetch(`${baseUrl}/api/accounts/${ADMIN_ID}/name`, {
+    method: 'PATCH',
+    headers: {
+      authorization: 'Bearer member-token',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Changed by member' }),
+  });
+  assert.equal(forbiddenRename.status, 403);
+
+  const adminRename = await fetch(`${baseUrl}/api/accounts/${MEMBER_ID}/name`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Admin Updated Member' }),
+  });
+  assert.equal(adminRename.status, 200);
+  assert.deepEqual(await adminRename.json(), {
+    account: { id: MEMBER_ID, name: 'Admin Updated Member' },
+  });
+});
+
+test('approved members can rename workers, but only admins can delete them', async (t) => {
+  const pool = createAccountWorkerManagementPool();
+  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  t.after(() => server.close());
+  const workerId = '00000000-0000-4000-8000-000000000014';
+
+  const rename = await fetch(`${baseUrl}/api/workers/${workerId}/name`, {
+    method: 'PATCH',
+    headers: {
+      authorization: 'Bearer member-token',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Renamed Worker' }),
+  });
+  assert.equal(rename.status, 200);
+  assert.deepEqual(await rename.json(), {
+    worker: { id: workerId, name: 'Renamed Worker' },
+  });
+
+  const memberDelete = await fetch(`${baseUrl}/api/workers/${workerId}`, {
+    method: 'DELETE',
+    headers: { authorization: 'Bearer member-token' },
+  });
+  assert.equal(memberDelete.status, 403);
+
+  const adminDelete = await fetch(`${baseUrl}/api/workers/${workerId}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminDelete.status, 204);
 });

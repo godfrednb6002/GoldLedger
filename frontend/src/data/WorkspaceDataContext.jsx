@@ -151,7 +151,7 @@ const removeRecordFromWorker = (worker, record, remainingRecords) => {
   };
 };
 
-export const WorkspaceDataProvider = ({ user, children }) => {
+export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
   const [data, setData] = useState(EMPTY_DATA);
   const [mutations, setMutations] = useState([]);
   const [syncEvents, setSyncEvents] = useState([]);
@@ -456,6 +456,64 @@ export const WorkspaceDataProvider = ({ user, children }) => {
     return worker;
   }, [createWorkerInternal]);
 
+  const updateWorkerName = useCallback(async (workerId, name) => {
+    const worker = dataRef.current.workers.find((item) => item.id === workerId);
+    const cleanName = name.trim();
+    if (!worker) throw new Error('Worker was not found.');
+    if (!cleanName || cleanName.length > 120) {
+      throw new Error('Worker name must be between 1 and 120 characters.');
+    }
+    if (cleanName === worker.name) return;
+
+    const nextWorker = mapWorker({ ...worker, name: cleanName });
+    const nextData = {
+      ...dataRef.current,
+      workers: dataRef.current.workers.map((item) =>
+        item.id === workerId ? nextWorker : item
+      ),
+      records: dataRef.current.records.map((record) =>
+        record.workerId === workerId ? { ...record, worker: cleanName } : record
+      ),
+    };
+    const mutation = {
+      id: newId(),
+      userId,
+      kind: 'worker.name',
+      path: `/api/workers/${workerId}/name`,
+      method: 'PATCH',
+      body: { name: cleanName },
+      label: `Rename worker ${worker.name}`,
+      status: 'pending',
+      createdAt: Date.now(),
+    };
+    await commitMutation(nextData, mutation);
+    void syncNowRef.current();
+  }, [commitMutation, userId]);
+
+  const deleteWorker = useCallback(async (workerId) => {
+    if (user.role !== 'admin') {
+      throw new Error('Only administrators can delete workers.');
+    }
+    const worker = dataRef.current.workers.find((item) => item.id === workerId);
+    if (!worker) throw new Error('Worker was not found.');
+
+    const nextData = {
+      ...dataRef.current,
+      workers: dataRef.current.workers.filter((item) => item.id !== workerId),
+    };
+    await commitMutation(nextData, {
+      id: newId(),
+      userId,
+      kind: 'worker.delete',
+      path: `/api/workers/${workerId}`,
+      method: 'DELETE',
+      label: `Delete worker ${worker.name}`,
+      status: 'pending',
+      createdAt: Date.now(),
+    });
+    void syncNowRef.current();
+  }, [commitMutation, user.id, user.role, userId]);
+
   const createRecord = useCallback(async (recordInput) => {
     let worker = dataRef.current.workers.find(
       (item) => item.name.toLowerCase() === recordInput.workerName.trim().toLowerCase()
@@ -648,6 +706,42 @@ export const WorkspaceDataProvider = ({ user, children }) => {
     void syncNowRef.current();
   }, [commitMutation, userId]);
 
+  const updateAccountName = useCallback(async (accountId, name) => {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 120) {
+      throw new Error('Account name must be between 1 and 120 characters.');
+    }
+    const account = dataRef.current.accounts.find((item) => item.id === accountId);
+    if (accountId !== userId && (!account || user.role !== 'admin')) {
+      throw new Error('You cannot change this account name.');
+    }
+
+    const nextData = {
+      ...dataRef.current,
+      accounts: dataRef.current.accounts.map((item) =>
+        item.id === accountId ? { ...item, name: cleanName } : item
+      ),
+    };
+    if (accountId === userId) {
+      const updatedUser = { ...user, name: cleanName };
+      await saveCachedUser(updatedUser);
+      onUserUpdate?.(updatedUser);
+    }
+
+    await commitMutation(nextData, {
+      id: newId(),
+      userId,
+      kind: 'account.name',
+      path: `/api/accounts/${accountId}/name`,
+      method: 'PATCH',
+      body: { name: cleanName },
+      label: `Update account name${account ? ` for ${account.email}` : ''}`,
+      status: 'pending',
+      createdAt: Date.now(),
+    });
+    void syncNowRef.current();
+  }, [commitMutation, onUserUpdate, user, userId]);
+
   const deleteAccount = useCallback(async (accountId) => {
     const account = dataRef.current.accounts.find((item) => item.id === accountId);
     const nextData = {
@@ -699,11 +793,14 @@ export const WorkspaceDataProvider = ({ user, children }) => {
     syncNow,
     retryMutation,
     createWorker,
+    updateWorkerName,
+    deleteWorker,
     createRecord,
     deleteRecord,
     updateWorkerStatus,
     saveSettings,
     deactivateAccount,
+    updateAccountName,
     deleteAccount,
     resolveConflict,
     refreshFromServer,
@@ -718,11 +815,14 @@ export const WorkspaceDataProvider = ({ user, children }) => {
     syncNow,
     retryMutation,
     createWorker,
+    updateWorkerName,
+    deleteWorker,
     createRecord,
     deleteRecord,
     updateWorkerStatus,
     saveSettings,
     deactivateAccount,
+    updateAccountName,
     deleteAccount,
     resolveConflict,
     refreshFromServer,

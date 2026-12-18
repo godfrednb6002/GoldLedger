@@ -63,6 +63,10 @@ does not delete workers, records, account profiles, or business history.
 Deactivated accounts retain their profiles for 30 days before an administrator
 can permanently remove a profile; historical records remain and creator
 references are set to null.
+Administrators can remove workers from the directory; the worker profile is
+soft-deleted so existing records remain available in history.
+Weights remain stored in pounds for calculations, while the shared default is
+grams and the UI and CSV exports convert using that workspace setting.
 
 ## API endpoints
 
@@ -71,11 +75,14 @@ references are set to null.
 - `GET /api/accounts/pending` (admin)
 - `PATCH /api/accounts/:userId/approval` (admin; `approved` or `rejected`)
 - `GET /api/accounts` (admin)
+- `PATCH /api/accounts/:userId/name` (own account or admin)
 - `POST /api/accounts/:userId/deactivate` (admin)
 - `DELETE /api/accounts/:userId` (admin; deactivated for 30 days)
 - `GET /api/sync/conflicts` and `POST /api/sync/conflicts/:conflictId/resolve` (admin)
 - `GET /api/settings`; `PUT /api/settings` (admin)
-- `GET /api/workers`; `POST /api/workers`; `PATCH /api/workers/:workerId/status`
+- `GET /api/workers`; `POST /api/workers`
+- `PATCH /api/workers/:workerId/name`; `PATCH /api/workers/:workerId/status`
+- `DELETE /api/workers/:workerId` (admin; removes the directory entry, retains records)
 - `GET /api/records`; `POST /api/records`; `DELETE /api/records/:recordId` (admin)
 - `GET /api/exports/records.csv`; `GET /api/exports/workers.csv` (admin)
 

@@ -890,6 +890,11 @@ button {
   cursor: pointer;
 }
 
+.account-row {
+  cursor: pointer;
+}
+
+.account-row:focus-visible,
 .worker-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -1367,6 +1372,27 @@ button {
   margin-top: 8px;
 }
 
+.account-detail-meta {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.account-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.worker-detail-summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .secondary-pill-btn {
   height: 36px;
   padding: 0 16px;
@@ -1376,6 +1402,26 @@ button {
   color: var(--text-primary);
   font-size: 12.5px;
   font-weight: 500;
+}
+
+.danger-pill-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: var(--radius-pill);
+  background-color: rgba(248, 113, 113, 0.1);
+  color: #f87171;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.danger-pill-btn:hover:not(:disabled) {
+  background-color: rgba(248, 113, 113, 0.18);
+}
+
+.danger-pill-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .secondary-pill-btn:hover {

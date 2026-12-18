@@ -10,6 +10,7 @@ import {
 } from './auth.js';
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
+const GRAMS_PER_POUND = 453.592;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WORKER_STATUSES = new Set(['active', 'on_leave', 'stopped_working', 'not_active']);
@@ -529,6 +530,43 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     }
   });
 
+  app.patch('/api/accounts/:userId/name', authenticate, requireApproved, async (request, response, next) => {
+    const { userId } = request.params;
+    const { name } = request.body || {};
+    if (
+      !UUID_PATTERN.test(userId) ||
+      typeof name !== 'string' ||
+      name.trim().length < 1 ||
+      name.trim().length > 120
+    ) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid account ID and a name between 1 and 120 characters.');
+    }
+    if (userId !== request.user.user_id && request.user.role !== 'admin') {
+      return sendError(response, 403, 'ADMIN_REQUIRED', 'Only administrators can change another account name.');
+    }
+
+    try {
+      const result = await pool.query(
+        `UPDATE users u
+         SET full_name = $1
+         FROM workspace_memberships wm
+         WHERE u.user_id = $2
+           AND wm.workspace_id = $3
+           AND wm.user_id = u.user_id
+         RETURNING u.user_id, u.full_name`,
+        [name.trim(), userId, WORKSPACE_ID]
+      );
+      if (!result.rowCount) {
+        return sendError(response, 404, 'ACCOUNT_NOT_FOUND', 'Account was not found.');
+      }
+      return response.json({
+        account: { id: result.rows[0].user_id, name: result.rows[0].full_name },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   app.post('/api/accounts/:userId/deactivate', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     const { userId } = request.params;
     if (!UUID_PATTERN.test(userId)) {
@@ -948,7 +986,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
          FROM workers w
          LEFT JOIN records r ON r.worker_id = w.worker_id
          LEFT JOIN record_weights rw ON rw.record_id = r.record_id
-         WHERE w.workspace_id = $1
+         WHERE w.workspace_id = $1 AND w.deleted_at IS NULL
          GROUP BY w.worker_id
          ORDER BY w.created_at DESC`,
         [WORKSPACE_ID]
@@ -1054,6 +1092,60 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     }
   });
 
+  app.patch('/api/workers/:workerId/name', authenticate, requireApproved, async (request, response, next) => {
+    const { workerId } = request.params;
+    const { name } = request.body || {};
+    if (
+      !UUID_PATTERN.test(workerId) ||
+      typeof name !== 'string' ||
+      name.trim().length < 1 ||
+      name.trim().length > 120
+    ) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid worker ID and a name between 1 and 120 characters.');
+    }
+
+    try {
+      const result = await pool.query(
+        `UPDATE workers
+         SET name = $1
+         WHERE worker_id = $2 AND workspace_id = $3 AND deleted_at IS NULL
+         RETURNING worker_id, name`,
+        [name.trim(), workerId, WORKSPACE_ID]
+      );
+      if (!result.rowCount) {
+        return sendError(response, 404, 'WORKER_NOT_FOUND', 'Worker was not found.');
+      }
+      return response.json({
+        worker: { id: result.rows[0].worker_id, name: result.rows[0].name },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.delete('/api/workers/:workerId', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
+    const { workerId } = request.params;
+    if (!UUID_PATTERN.test(workerId)) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid worker ID.');
+    }
+
+    try {
+      const result = await pool.query(
+        `UPDATE workers
+         SET deleted_at = now(), deleted_by_user_id = $1
+         WHERE worker_id = $2 AND workspace_id = $3 AND deleted_at IS NULL
+         RETURNING worker_id`,
+        [request.user.user_id, workerId, WORKSPACE_ID]
+      );
+      if (!result.rowCount) {
+        return sendError(response, 404, 'WORKER_NOT_FOUND', 'Worker was not found.');
+      }
+      return response.status(204).end();
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   app.patch('/api/workers/:workerId/status', authenticate, requireApproved, async (request, response, next) => {
     const { workerId } = request.params;
     const { status, baseVersion, operationId } = request.body || {};
@@ -1087,7 +1179,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
          ) AS status_version
          FROM workers w
          LEFT JOIN worker_status_overrides wso ON wso.worker_id = w.worker_id
-         WHERE w.worker_id = $1 AND w.workspace_id = $2
+         WHERE w.worker_id = $1 AND w.workspace_id = $2 AND w.deleted_at IS NULL
          FOR UPDATE OF w`,
         [workerId, WORKSPACE_ID]
       );
@@ -1332,13 +1424,22 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
 
   app.get('/api/exports/workers.csv', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     try {
+      const settings = await pool.query(
+        'SELECT default_weight_unit FROM workspace_settings WHERE workspace_id = $1',
+        [WORKSPACE_ID]
+      );
+      const weightUnit = settings.rows[0]?.default_weight_unit || 'g';
+      const toExportWeight = (weightLbs) => {
+        if (weightUnit !== 'g') return weightLbs;
+        return Math.round(Number(weightLbs) * GRAMS_PER_POUND * 100) / 100;
+      };
       const result = await pool.query(
         `SELECT w.name,
           COALESCE(sum(rw.weight_lbs), 0)::numeric(14, 4) AS weight_lbs
          FROM workers w
          LEFT JOIN records r ON r.worker_id = w.worker_id
          LEFT JOIN record_weights rw ON rw.record_id = r.record_id
-         WHERE w.workspace_id = $1
+         WHERE w.workspace_id = $1 AND w.deleted_at IS NULL
          GROUP BY w.worker_id
          ORDER BY w.name`,
         [WORKSPACE_ID]
@@ -1346,8 +1447,8 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       sendCsv(
         response,
         'goldledger-workers.csv',
-        ['Name', 'Total Weight (lbs)'],
-        result.rows.map((row) => [row.name, row.weight_lbs])
+        ['Name', `Total Weight (${weightUnit})`],
+        result.rows.map((row) => [row.name, toExportWeight(row.weight_lbs)])
       );
     } catch (error) {
       next(error);
@@ -1356,6 +1457,16 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
 
   app.get('/api/exports/records.csv', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     try {
+      const settings = await pool.query(
+        'SELECT default_weight_unit FROM workspace_settings WHERE workspace_id = $1',
+        [WORKSPACE_ID]
+      );
+      const weightUnit = settings.rows[0]?.default_weight_unit || 'g';
+      const toExportWeight = (weightLbs) => {
+        if (weightLbs === null || weightLbs === undefined) return '';
+        if (weightUnit !== 'g') return weightLbs;
+        return Math.round(Number(weightLbs) * GRAMS_PER_POUND * 100) / 100;
+      };
       const result = await pool.query(
         `SELECT r.record_id, w.name AS worker_name, r.category_code, r.happened_at,
           rw.weight_lbs, rp.price_per_pound,
@@ -1375,12 +1486,12 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       sendCsv(
         response,
         'goldledger-records.csv',
-        ['Record ID', 'Worker', 'Category', 'Weight (lbs)', 'Price per pound (GHS)', 'Amounts (GHS)', 'Date & Time'],
+        ['Record ID', 'Worker', 'Category', `Weight (${weightUnit})`, 'Price per pound (GHS)', 'Amounts (GHS)', 'Date & Time'],
         result.rows.map((row) => [
           row.record_id,
           row.worker_name,
           row.category_code,
-          row.weight_lbs ?? '',
+          toExportWeight(row.weight_lbs),
           row.price_per_pound ?? '',
           JSON.stringify(row.amounts),
           row.happened_at.toISOString(),

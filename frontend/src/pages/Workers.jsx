@@ -7,10 +7,24 @@ const GRAMS_PER_POUND = 453.592;
 const INACTIVITY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 const STATUS_OPTIONS = ['Active', 'On Leave', 'Stopped Working', 'Not Active'];
 export default function Workers() {
-  const { workers, records, settings, createWorker, updateWorkerStatus } = useWorkspaceData();
+  const {
+    workers,
+    records,
+    settings,
+    user,
+    createWorker,
+    updateWorkerName,
+    updateWorkerStatus,
+    deleteWorker,
+  } = useWorkspaceData();
   const [statusCheckTime, setStatusCheckTime] = useState(() => new Date());
   const [selectedWorker, setSelectedWorker] = useState(null);
+  const [selectedName, setSelectedName] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [originalWorkerStatus, setOriginalWorkerStatus] = useState('');
+  const [workerDetailsError, setWorkerDetailsError] = useState('');
+  const [isSavingWorker, setIsSavingWorker] = useState(false);
+  const [isDeletingWorker, setIsDeletingWorker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('g');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -71,18 +85,54 @@ export default function Workers() {
       : 'Not Active';
   };
 
-  const openStatusEditor = (worker) => {
+  const openWorkerDetails = (worker) => {
+    const status = getWorkerStatus(worker);
     setSelectedWorker(worker);
-    setSelectedStatus(getWorkerStatus(worker));
+    setSelectedName(worker.name);
+    setSelectedStatus(status);
+    setOriginalWorkerStatus(status);
+    setWorkerDetailsError('');
   };
 
-  const saveWorkerStatus = async (event) => {
+  const saveWorkerDetails = async (event) => {
     event.preventDefault();
+    const name = selectedName.trim();
+    if (!name) {
+      setWorkerDetailsError('Worker name cannot be empty.');
+      return;
+    }
+
+    setIsSavingWorker(true);
+    setWorkerDetailsError('');
     try {
-      await updateWorkerStatus(selectedWorker.id, selectedStatus);
+      if (name !== selectedWorker.name) {
+        await updateWorkerName(selectedWorker.id, name);
+      }
+      if (selectedStatus !== originalWorkerStatus) {
+        await updateWorkerStatus(selectedWorker.id, selectedStatus);
+      }
       setSelectedWorker(null);
     } catch (error) {
-      setFormError(`Could not update worker status: ${error.message}`);
+      setWorkerDetailsError(`Could not update worker details: ${error.message}`);
+    } finally {
+      setIsSavingWorker(false);
+    }
+  };
+
+  const handleDeleteWorker = async () => {
+    if (!window.confirm(
+      `Remove ${selectedWorker.name} from the workers directory? Existing records will remain in history.`
+    )) return;
+
+    setIsDeletingWorker(true);
+    setWorkerDetailsError('');
+    try {
+      await deleteWorker(selectedWorker.id);
+      setSelectedWorker(null);
+    } catch (error) {
+      setWorkerDetailsError(`Could not delete worker: ${error.message}`);
+    } finally {
+      setIsDeletingWorker(false);
     }
   };
 
@@ -347,12 +397,12 @@ export default function Workers() {
             className="modal-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label={`Edit ${selectedWorker.name} status`}
+            aria-label={`Worker details for ${selectedWorker.name}`}
             onClick={() => setSelectedWorker(null)}
           >
             <div className="modal-card" onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
-                <h3 className="modal-title">Worker Status</h3>
+                <h3 className="modal-title">Worker Details</h3>
                 <button
                   className="icon-circle-btn"
                   onClick={() => setSelectedWorker(null)}
@@ -361,9 +411,22 @@ export default function Workers() {
                   ×
                 </button>
               </div>
-              <form className="modal-form" onSubmit={saveWorkerStatus}>
+              <form className="modal-form" onSubmit={saveWorkerDetails}>
+                {workerDetailsError && (
+                  <p className="auth-notice" role="alert">{workerDetailsError}</p>
+                )}
                 <label className="modal-field">
-                  <span>{selectedWorker.name}</span>
+                  <span>Worker name</span>
+                  <input
+                    type="text"
+                    value={selectedName}
+                    onChange={(event) => setSelectedName(event.target.value)}
+                    maxLength={120}
+                    required
+                  />
+                </label>
+                <label className="modal-field">
+                  <span>Status</span>
                   <select
                     value={selectedStatus}
                     onChange={(event) => setSelectedStatus(event.target.value)}
@@ -373,7 +436,22 @@ export default function Workers() {
                     ))}
                   </select>
                 </label>
+                <div className="worker-detail-summary">
+                  <span>Total weight: {formatWeight(selectedWorker.weightLbs)}</span>
+                  <span>Chop balance: GHS {selectedWorker.chopOwned.toFixed(2)}</span>
+                  <span>Records: {selectedWorker.recordsCount}</span>
+                </div>
                 <div className="modal-actions">
+                  {user.role === 'admin' && (
+                    <button
+                      type="button"
+                      className="danger-pill-btn"
+                      onClick={() => void handleDeleteWorker()}
+                      disabled={isDeletingWorker || isSavingWorker}
+                    >
+                      {isDeletingWorker ? 'Deleting...' : 'Delete worker'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="secondary-pill-btn"
@@ -381,8 +459,12 @@ export default function Workers() {
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="primary-pill-btn">
-                    Save Status
+                  <button
+                    type="submit"
+                    className="primary-pill-btn"
+                    disabled={isSavingWorker || isDeletingWorker}
+                  >
+                    {isSavingWorker ? 'Saving...' : 'Save details'}
                   </button>
                 </div>
               </form>
@@ -415,15 +497,15 @@ export default function Workers() {
                     <tr
                       key={worker.id}
                       className="worker-row"
-                      onClick={() => openStatusEditor(worker)}
+                      onClick={() => openWorkerDetails(worker)}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault();
-                          openStatusEditor(worker);
+                          openWorkerDetails(worker);
                         }
                       }}
                       tabIndex={0}
-                      aria-label={`Edit status for ${worker.name}`}
+                      aria-label={`View and edit details for ${worker.name}`}
                     >
                       <td>
                         <div className="customer-info">

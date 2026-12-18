@@ -233,7 +233,7 @@ export default function App() {
     : 'Dashboard';
 
   return (
-    <WorkspaceDataProvider user={currentUser}>
+    <WorkspaceDataProvider user={currentUser} onUserUpdate={setCurrentUser}>
       <div className="app-shell">
         <Sidebar
           activeNav={activeNav}

@@ -709,7 +709,7 @@ export default function Records({ isAdmin }) {
               <div className="summary-rows">
                 <div className="summary-row">
                   <span>Weight:</span>
-                  <span>{weightInLbs.toFixed(2)} lbs</span>
+                  <span>{formatWeight(weightInLbs)}</span>
                 </div>
                 <div className="summary-row">
                   <span>Price per pound:</span>
