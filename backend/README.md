@@ -25,17 +25,22 @@ roles and approval status in PostgreSQL.
    npm run dev
    ```
 
-Set `ADMIN_EMAIL` (defaults to `admin@gmail.com`), `ADMIN_PASSWORD`, and
-`ADMIN_SESSION_SECRET` in the ignored `backend/.env` file for the environment-
-authenticated administrator. Generate the session secret with:
+Set `ADMIN_EMAIL` to the verified Neon Auth address that should receive admin
+sign-in codes. In the login form, choose **Sign in with an email code**; after
+the verified Neon identity signs in, the backend provisions it as the approved
+administrator. Enable email sign-in in the Neon Auth branch settings.
+
+The existing environment-password login remains available when both
+`ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` are set in the ignored
+`backend/.env` file. Generate the session secret with:
 
 ```powershell
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
 The admin password is read only by Express and must not be added to Vite
-variables or committed. The backend provisions the administrator profile on the
-first successful admin login. Admin login does not require email OTP.
+variables or committed. Do not commit the active admin email to the example
+environment file.
 
 Other accounts continue to use Neon Managed Auth: verified sign-ups receive the
 member role and remain pending until approved. Neon Auth sends verification

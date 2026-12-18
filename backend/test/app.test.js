@@ -26,8 +26,8 @@ const IDENTITIES = {
   },
   'unverified-token': {
     sub: 'e4eaa7a8-4578-4337-87a2-18e9d8b33004',
-    email: 'unverified@example.com',
-    name: 'Unverified',
+    email: 'admin@gmail.com',
+    name: 'Admin',
     emailVerified: false,
   },
   'fresh-member-token': {
@@ -215,6 +215,7 @@ const createProvisioningPool = () => {
             const user = [...profiles.values()].find(
               (profile) => profile.email.toLowerCase() === values[0]
             );
+            currentUser = user;
             return { rows: user ? [{
               user_id: user.user_id,
               auth_subject: user.auth_subject,
@@ -291,7 +292,7 @@ test('Neon identities require verified email and expose the approval state', asy
   });
 });
 
-test('verified Neon identities are provisioned as pending members and cannot become admin', async (t) => {
+test('verified Neon identities are provisioned as members, while the configured admin is approved', async (t) => {
   const { server, baseUrl } = await createTestServer(createProvisioningPool());
   t.after(() => server.close());
 
@@ -310,8 +311,32 @@ test('verified Neon identities are provisioned as pending members and cannot bec
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`, {
     headers: { authorization: 'Bearer fresh-admin-token' },
   });
-  assert.equal(adminResponse.status, 403);
-  assert.equal((await adminResponse.json()).error.code, 'ADMIN_ENV_LOGIN_REQUIRED');
+  assert.equal(adminResponse.status, 200);
+  assert.deepEqual((await adminResponse.json()).user, {
+    id: 'managed-user-2',
+    email: 'admin@gmail.com',
+    name: 'Fresh Admin',
+    role: 'admin',
+    status: 'approved',
+  });
+});
+
+test('verified Neon admin identity replaces the legacy environment subject', async (t) => {
+  const { server, baseUrl } = await createTestServer(createProvisioningPool());
+  t.after(() => server.close());
+
+  const legacyLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@gmail.com', password: ADMIN_PASSWORD }),
+  });
+  assert.equal(legacyLogin.status, 200);
+
+  const adminResponse = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { authorization: 'Bearer fresh-admin-token' },
+  });
+  assert.equal(adminResponse.status, 200);
+  assert.equal((await adminResponse.json()).user.role, 'admin');
 });
 
 test('pending users are gated and account approvals require an administrator', async (t) => {

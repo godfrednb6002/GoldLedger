@@ -113,6 +113,70 @@ const userByAuthSubject = (pool, subject) => pool.query(
   [subject, WORKSPACE_ID]
 );
 
+const provisionManagedAdmin = async (pool, identity, config) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    let result = await client.query(
+      `SELECT user_id, auth_subject, email, full_name
+       FROM users
+       WHERE lower(email) = $1
+       FOR UPDATE`,
+      [config.adminEmail]
+    );
+    let profile = result.rows[0];
+
+    if (!profile) {
+      result = await client.query(
+        `INSERT INTO users (email, full_name, auth_subject)
+         VALUES ($1, $2, $3)
+         RETURNING user_id, auth_subject, email, full_name`,
+        [identity.email, identity.name || 'Administrator', identity.sub]
+      );
+      profile = result.rows[0];
+    } else if (profile.auth_subject !== identity.sub) {
+      if (profile.auth_subject && !profile.auth_subject.startsWith('env-admin:')) {
+        const conflict = new Error('This email is already linked to another account.');
+        conflict.code = 'EMAIL_EXISTS';
+        throw conflict;
+      }
+      await client.query(
+        'UPDATE users SET auth_subject = $1 WHERE user_id = $2',
+        [identity.sub, profile.user_id]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+      [WORKSPACE_ID, profile.user_id]
+    );
+    await client.query(
+      `INSERT INTO user_roles (workspace_id, user_id, role_code)
+       VALUES ($1, $2, 'admin')
+       ON CONFLICT (workspace_id, user_id, role_code) DO NOTHING`,
+      [WORKSPACE_ID, profile.user_id]
+    );
+    await client.query(
+      `INSERT INTO account_approvals (
+         workspace_id, user_id, status_code, reviewed_at
+       ) VALUES ($1, $2, 'approved', now())
+       ON CONFLICT (workspace_id, user_id) DO UPDATE
+       SET status_code = 'approved',
+           reviewed_at = COALESCE(account_approvals.reviewed_at, now())`,
+      [WORKSPACE_ID, profile.user_id]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 const provisionEnvAdmin = async (pool, config) => {
   const client = await pool.connect();
   const envAdminSubject = `env-admin:${config.adminEmail}`;
@@ -291,11 +355,9 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     }
 
     let identity;
-    let isEnvAdminSession = false;
     for (const accessToken of accessTokens) {
       try {
         identity = await verifyAdminSessionToken(accessToken, config);
-        isEnvAdminSession = true;
         break;
       } catch {
         try {
@@ -310,27 +372,29 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       return sendError(response, 401, 'UNAUTHENTICATED', 'Your session is invalid or has expired. Sign in again.');
     }
 
+    const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
+    const name = typeof identity.name === 'string' && identity.name.trim()
+      ? identity.name.trim()
+      : email === config.adminEmail ? 'Administrator' : '';
     if (
       typeof identity.sub !== 'string' ||
-      typeof identity.email !== 'string' ||
-      !EMAIL_PATTERN.test(identity.email) ||
-      typeof identity.name !== 'string' ||
-      identity.name.trim().length < 1 ||
+      !EMAIL_PATTERN.test(email) ||
+      !name ||
       identity.emailVerified !== true
     ) {
       return sendError(response, 403, 'EMAIL_NOT_VERIFIED', 'Verify your email address before using GoldLedger.');
     }
-    if (identity.email.trim().toLowerCase() === config.adminEmail && !isEnvAdminSession) {
-      return sendError(
-        response,
-        403,
-        'ADMIN_ENV_LOGIN_REQUIRED',
-        'Use the configured admin email and password to sign in.'
-      );
-    }
+    identity = { ...identity, email, name };
 
     try {
       let result = await userByAuthSubject(pool, identity.sub);
+      if (
+        identity.email === config.adminEmail &&
+        (!result.rows[0] || !result.rows[0].is_admin || result.rows[0].status_code !== 'approved')
+      ) {
+        await provisionManagedAdmin(pool, identity, config);
+        result = await userByAuthSubject(pool, identity.sub);
+      }
       if (!result.rows[0]) {
         await createUserProfile(pool, identity);
         result = await userByAuthSubject(pool, identity.sub);

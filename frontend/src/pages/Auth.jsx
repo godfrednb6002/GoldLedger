@@ -121,6 +121,8 @@ function useTypewriterPlaceholders(keys, pausedMap) {
 export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loginMethod, setLoginMethod] = useState('password');
+  const [emailOtpRequestedFor, setEmailOtpRequestedFor] = useState('');
   const [fieldValues, setFieldValues] = useState({
     fullName: '',
     email: '',
@@ -137,6 +139,8 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     ? ['otp']
     : isSignUp
     ? ['fullName', 'email', 'password', 'confirmPassword']
+    : loginMethod === 'otp'
+    ? emailOtpRequestedFor ? ['otp'] : ['email']
     : ['email', 'password'];
 
   const placeholders = useTypewriterPlaceholders(placeholderKeys, {
@@ -160,6 +164,8 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
       sessionStorage.removeItem('goldledger-pending-verification');
       sessionStorage.removeItem('goldledger-account-status');
     }
+    setLoginMethod('password');
+    setEmailOtpRequestedFor('');
     onNavigate(nextPath);
   };
 
@@ -190,6 +196,28 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
       }
 
       const email = String(formData.get('email')).trim().toLowerCase();
+      if (loginMethod === 'otp') {
+        if (!emailOtpRequestedFor) {
+          const { error } = await authClient.emailOtp.sendVerificationOtp({
+            email,
+            type: 'sign-in',
+          });
+          if (error) throw error;
+          setEmailOtpRequestedFor(email);
+          setFieldValues((previous) => ({ ...previous, email, otp: '' }));
+          setNotice('If this email can sign in, a code will arrive shortly.');
+          return;
+        }
+
+        const { error } = await authClient.signIn.emailOtp({
+          email: emailOtpRequestedFor,
+          otp: String(formData.get('otp')).trim(),
+        });
+        if (error) throw error;
+        onAuthenticated(await loadCurrentUser());
+        return;
+      }
+
       const password = String(formData.get('password'));
       const adminUser = await loginEnvAdmin(email, password);
       if (adminUser) {
@@ -244,6 +272,29 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleResendSignInOtp = async () => {
+    setIsSubmitting(true);
+    setNotice('');
+    try {
+      const { error } = await authClient.emailOtp.sendVerificationOtp({
+        email: emailOtpRequestedFor,
+        type: 'sign-in',
+      });
+      if (error) throw error;
+      setNotice('If this email can sign in, a new code will arrive shortly.');
+    } catch (error) {
+      setNotice(`Could not send a new code: ${error.message}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const resetSignInOtp = () => {
+    setEmailOtpRequestedFor('');
+    setFieldValues((previous) => ({ ...previous, otp: '' }));
+    setNotice('');
   };
 
   if (mode === 'pending') {
@@ -418,22 +469,41 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                   value={fieldValues.email}
                   onChange={handleFieldChange}
                   autoComplete="email"
+                  readOnly={Boolean(emailOtpRequestedFor)}
                   required
                 />
               </label>
-              <label className="auth-field">
-                <span>Password</span>
-                <input
-                  type="password"
-                  name="password"
-                  placeholder={placeholders.password || ' '}
-                  value={fieldValues.password}
-                  onChange={handleFieldChange}
-                  autoComplete={isSignUp ? 'new-password' : 'current-password'}
-                  minLength={8}
-                  required
-                />
-              </label>
+              {loginMethod === 'otp' ? (
+                emailOtpRequestedFor && (
+                  <label className="auth-field">
+                    <span>Sign-in code</span>
+                    <input
+                      type="text"
+                      name="otp"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder={placeholders.otp || ' '}
+                      value={fieldValues.otp}
+                      onChange={handleFieldChange}
+                      required
+                    />
+                  </label>
+                )
+              ) : (
+                <label className="auth-field">
+                  <span>Password</span>
+                  <input
+                    type="password"
+                    name="password"
+                    placeholder={placeholders.password || ' '}
+                    value={fieldValues.password}
+                    onChange={handleFieldChange}
+                    autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                    minLength={8}
+                    required
+                  />
+                </label>
+              )}
 
               <div className={`auth-field-collapse ${isSignUp ? 'is-open' : ''}`} aria-hidden={!isSignUp}>
                 <div className="auth-field-collapse-inner">
@@ -454,12 +524,12 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                 </div>
               </div>
 
-              <div className={`auth-field-collapse auth-field-collapse--small ${!isSignUp ? 'is-open' : ''}`} aria-hidden={isSignUp}>
+              <div className={`auth-field-collapse auth-field-collapse--small ${!isSignUp && loginMethod === 'password' ? 'is-open' : ''}`} aria-hidden={isSignUp || loginMethod !== 'password'}>
                 <div className="auth-field-collapse-inner auth-field-collapse-inner--end">
                   <button
                     className="auth-text-link auth-forgot-link"
                     type="button"
-                    tabIndex={!isSignUp ? 0 : -1}
+                    tabIndex={!isSignUp && loginMethod === 'password' ? 0 : -1}
                     onClick={() => setNotice('Password recovery is not configured yet.')}
                   >
                     Forgot password?
@@ -480,9 +550,43 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                   ? 'Please wait...'
                   : isSignUp
                   ? 'Create account'
+                  : loginMethod === 'otp'
+                  ? emailOtpRequestedFor ? 'Verify and sign in' : 'Send sign-in code'
                   : 'Sign in'}
               </button>
             </form>
+
+            {!isSignUp && (
+              <div className="auth-switch">
+                {loginMethod === 'otp' && emailOtpRequestedFor && (
+                  <button
+                    type="button"
+                    className="auth-text-link"
+                    disabled={isSubmitting}
+                    onClick={handleResendSignInOtp}
+                  >
+                    Resend sign-in code
+                  </button>
+                )}
+                {loginMethod === 'otp' && emailOtpRequestedFor && ' · '}
+                <button
+                  type="button"
+                  className="auth-text-link"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    if (loginMethod === 'otp') {
+                      resetSignInOtp();
+                      setLoginMethod('password');
+                    } else {
+                      setLoginMethod('otp');
+                      setNotice('');
+                    }
+                  }}
+                >
+                  {loginMethod === 'otp' ? 'Use your password instead' : 'Sign in with an email code'}
+                </button>
+              </div>
+            )}
 
             <p className="auth-switch">
               {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
