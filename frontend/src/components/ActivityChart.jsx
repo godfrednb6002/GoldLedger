@@ -1,9 +1,34 @@
 import { useEffect, useState } from 'react';
-import { ACTIVITY_BARS, ACTIVITY_DAYS } from '../data/dashboardData.js';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
 export default function ActivityChart() {
-  const [selectedBarIndex, setSelectedBarIndex] = useState(ACTIVITY_BARS.length - 1);
+  const { records } = useWorkspaceData();
+  const [selectedBarIndex, setSelectedBarIndex] = useState(13);
   const [tooltipVisible, setTooltipVisible] = useState(true);
+
+  const bars = Array.from({ length: 14 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (13 - index));
+    const key = date.toDateString();
+    const weightLbs = records.reduce((total, record) => {
+      const recordDate = new Date(record.happenedAt);
+      return recordDate.toDateString() === key
+        ? total + Number(record.weightLbs || 0)
+        : total;
+    }, 0);
+    return {
+      date,
+      label: date.toLocaleDateString(undefined, { weekday: 'short' }),
+      grams: Math.round(weightLbs * 453.592),
+    };
+  });
+  const maxGrams = Math.max(0, ...bars.map((bar) => bar.grams));
+  const axisMaximum = Math.max(5, Math.ceil(maxGrams / 5) * 5);
+  const axisLabels = Array.from({ length: 6 }, (_, index) =>
+    Math.round(axisMaximum * (5 - index) / 5)
+  );
+  const hasWeightRecords = bars.some((bar) => bar.grams > 0);
 
   useEffect(() => {
     setTooltipVisible(true);
@@ -13,51 +38,44 @@ export default function ActivityChart() {
     return () => clearTimeout(timer);
   }, [selectedBarIndex]);
 
+  useEffect(() => {
+    setSelectedBarIndex(13);
+  }, [records]);
+
   const handleBarClick = (index) => {
     setSelectedBarIndex(index);
     setTooltipVisible(true);
   };
 
-  if (ACTIVITY_BARS.length === 0) {
-    return (
-      <section className="panel activity-panel" aria-label="Activity">
-        <div className="panel-header">
-          <h2 className="panel-title">Activity</h2>
-        </div>
-        <p className="empty-state">No activity recorded yet.</p>
-      </section>
-    );
-  }
-
   return (
     <section className="panel activity-panel" aria-label="Activity">
       <div className="panel-header">
-        <h2 className="panel-title">Activity</h2>
+        <h2 className="panel-title">Recorded weight (g)</h2>
       </div>
+      {!hasWeightRecords && <p className="empty-state">No weight has been recorded yet.</p>}
 
       <div className="chart-wrapper">
         <div className="y-axis">
-          <span>50</span>
-          <span>40</span>
-          <span>30</span>
-          <span>20</span>
-          <span>10</span>
-          <span>0</span>
+          {axisLabels.map((label, index) => (
+            <span key={`${label}-${index}`}>{label.toLocaleString()}</span>
+          ))}
         </div>
 
         <div className="chart-area">
           <div className="bars-container">
-            {ACTIVITY_BARS.map((item, index) => {
+            {bars.map((item, index) => {
               const tierClass =
                 index < 7
                   ? 'bar--low'
-                  : index < ACTIVITY_BARS.length - 1
+                  : index < bars.length - 1
                   ? 'bar--mid'
                   : 'bar--high';
-              const heightPct = Math.max(6, Math.min(100, (item.orders / 50) * 100));
+              const heightPct = item.grams > 0
+                ? Math.max(4, Math.min(100, (item.grams / axisMaximum) * 100))
+                : 0;
 
               return (
-                <div className="bar-slot" key={`${item.date}-${index}`}>
+                <div className="bar-slot" key={`${item.date.toDateString()}-${index}`}>
                   {index === selectedBarIndex && (
                     <div
                       className={`bar-tooltip ${
@@ -65,15 +83,23 @@ export default function ActivityChart() {
                       }`}
                       style={{ bottom: `calc(${heightPct}% + 6px)` }}
                     >
-                      <span className="bar-tooltip-date">{item.date}</span>
-                      <span className="bar-tooltip-count">{item.orders} orders</span>
+                      <span className="bar-tooltip-date">
+                        {item.date.toLocaleDateString()}
+                      </span>
+                      <span className="bar-tooltip-count">{item.grams.toLocaleString()} g</span>
                     </div>
                   )}
                   <div
                     className={`bar ${tierClass}`}
                     style={{ height: `${heightPct}%` }}
-                    title={`${item.date}: ${item.orders} orders`}
+                    title={`${item.date.toLocaleDateString()}: ${item.grams.toLocaleString()} g`}
                     onClick={() => handleBarClick(index)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') handleBarClick(index);
+                    }}
+                    aria-label={`${item.date.toLocaleDateString()}: ${item.grams.toLocaleString()} grams recorded`}
                   />
                 </div>
               );
@@ -81,8 +107,8 @@ export default function ActivityChart() {
           </div>
 
           <div className="x-axis">
-            {ACTIVITY_DAYS.map((day) => (
-              <span key={day}>{day}</span>
+            {bars.map((day, index) => (
+              <span key={`${day.label}-${index}`}>{index % 2 === 0 ? day.label : ''}</span>
             ))}
           </div>
         </div>
@@ -91,11 +117,11 @@ export default function ActivityChart() {
       <div className="chart-legend">
         <div className="legend-item">
           <span className="legend-dot legend-dot--low" />
-          <span>Previous week</span>
+          <span>Earlier days</span>
         </div>
         <div className="legend-item">
           <span className="legend-dot legend-dot--mid" />
-          <span>Current week</span>
+          <span>Recent days</span>
         </div>
         <div className="legend-item">
           <span className="legend-dot legend-dot--high" />

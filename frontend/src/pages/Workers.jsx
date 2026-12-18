@@ -1,31 +1,13 @@
 import { useEffect, useState } from 'react';
-import { getLatestRecordDate, hasRecentActivity, loadRecords } from '../data/recordStore.js';
-import { loadWorkers, saveWorkers } from '../data/workerStore.js';
+import { getLatestRecordDate, hasRecentActivity } from '../data/recordStore.js';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 const INACTIVITY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 const STATUS_OPTIONS = ['Active', 'On Leave', 'Stopped Working', 'Not Active'];
-const STATUS_STORAGE_KEY = 'goldledger-worker-statuses';
-
-const loadWorkerStatuses = () => {
-  const savedStatuses = localStorage.getItem(STATUS_STORAGE_KEY);
-  if (savedStatuses === null) return {};
-
-  const statuses = JSON.parse(savedStatuses);
-  if (!statuses || Array.isArray(statuses) || typeof statuses !== 'object') {
-    throw new Error('Saved worker statuses must be an object.');
-  }
-  if (Object.values(statuses).some((status) => !STATUS_OPTIONS.includes(status))) {
-    throw new Error('Saved worker statuses contain an unsupported status.');
-  }
-  return statuses;
-};
-
 export default function Workers() {
-  const [workers, setWorkers] = useState(loadWorkers);
-  const [records] = useState(loadRecords);
-  const [workerStatuses, setWorkerStatuses] = useState(loadWorkerStatuses);
+  const { workers, records, settings, createWorker, updateWorkerStatus } = useWorkspaceData();
   const [statusCheckTime, setStatusCheckTime] = useState(() => new Date());
   const [selectedWorker, setSelectedWorker] = useState(null);
   const [selectedStatus, setSelectedStatus] = useState('');
@@ -38,15 +20,16 @@ export default function Workers() {
   const [chopInput, setChopInput] = useState('');
   const [csvFileName, setCsvFileName] = useState('');
   const [csvError, setCsvError] = useState('');
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
-    saveWorkers(workers);
-  }, [workers]);
+    if (settings?.weightUnit) setWeightUnit(settings.weightUnit);
+  }, [settings?.weightUnit]);
 
   useEffect(() => {
     const now = statusCheckTime.getTime();
     const nextInactivityTime = workers.reduce((nextTime, worker) => {
-      if (workerStatuses[worker.id]) return nextTime;
+      if (worker.statusOverridden) return nextTime;
       const lastRecord = getLatestRecordDate(worker.name, records);
       const lastActivity = lastRecord || (worker.createdAt ? new Date(worker.createdAt) : null);
       if (!lastActivity) return nextTime;
@@ -62,7 +45,7 @@ export default function Workers() {
       Math.min(nextInactivityTime - now, 2147483647)
     );
     return () => window.clearTimeout(timeout);
-  }, [records, statusCheckTime, workerStatuses, workers]);
+  }, [records, statusCheckTime, workers]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredWorkers = workers.filter(
@@ -79,8 +62,7 @@ export default function Workers() {
   };
 
   const getWorkerStatus = (worker) => {
-    const manualStatus = workerStatuses[worker.id];
-    if (manualStatus) return manualStatus;
+    if (worker.statusOverridden) return worker.status;
     const lastRecord = getLatestRecordDate(worker.name, records);
     const lastActivity = lastRecord || (worker.createdAt ? new Date(worker.createdAt) : null);
     if (!lastActivity) return worker.status || 'Active';
@@ -94,54 +76,43 @@ export default function Workers() {
     setSelectedStatus(getWorkerStatus(worker));
   };
 
-  const saveWorkerStatus = (event) => {
+  const saveWorkerStatus = async (event) => {
     event.preventDefault();
-    const nextStatuses = { ...workerStatuses, [selectedWorker.id]: selectedStatus };
-    localStorage.setItem(STATUS_STORAGE_KEY, JSON.stringify(nextStatuses));
-    setWorkerStatuses(nextStatuses);
-    setSelectedWorker(null);
+    try {
+      await updateWorkerStatus(selectedWorker.id, selectedStatus);
+      setSelectedWorker(null);
+    } catch (error) {
+      setFormError(`Could not update worker status: ${error.message}`);
+    }
   };
 
-  const createWorker = (name, weightValue, chopValue) => {
-    const trimmedName = name.trim();
-    const parts = trimmedName.split(/\s+/);
-    const initials = parts
-      .slice(0, 2)
-      .map((p) => p[0].toUpperCase())
-      .join('');
-    const numericWeight = parseFloat(weightValue) || 0;
-    const weightLbs =
-      weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
-    const numericChop = parseFloat(chopValue) || 0;
-
-    return {
-      id: `${trimmedName.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 7)}`,
-      initials,
-      avatarClass: 'avatar-adem',
-      name: trimmedName,
-      weightLbs: Math.round(weightLbs * 100) / 100,
-      chopOwned: numericChop,
-      recordsCount: 1,
-      createdAt: new Date().toISOString(),
-      status: 'Active',
-    };
-  };
-
-  const handleAddWorker = (e) => {
+  const handleAddWorker = async (e) => {
     e.preventDefault();
     if (!nameInput.trim()) return;
 
-    setWorkers((prev) => [createWorker(nameInput, weightInput, chopInput), ...prev]);
-    setNameInput('');
-    setWeightInput('');
-    setChopInput('');
-    setShowAddModal(false);
+    setFormError('');
+    const numericWeight = parseFloat(weightInput) || 0;
+    const initialWeightLbs = weightUnit === 'g'
+      ? numericWeight / GRAMS_PER_POUND
+      : numericWeight;
+    try {
+      await createWorker({
+        name: nameInput.trim(),
+        initialWeightLbs: Math.round(initialWeightLbs * 10000) / 10000,
+        initialChopBalance: Math.round((parseFloat(chopInput) || 0) * 100) / 100,
+      });
+      setNameInput('');
+      setWeightInput('');
+      setChopInput('');
+      setShowAddModal(false);
+    } catch (error) {
+      setFormError(`Could not add worker: ${error.message}`);
+    }
   };
 
   const handleCsvImport = (e) => {
-    const file = e.target.files?.[0];
+    const fileInput = e.currentTarget;
+    const file = fileInput.files?.[0];
     if (!file) return;
 
     setCsvFileName(file.name);
@@ -158,19 +129,33 @@ export default function Workers() {
       const rows = text.split(/\r?\n/).map((line) => line.split(',').map((cell) => cell.trim()));
       const dataRows = rows[0].some((cell) => /name/i.test(cell)) ? rows.slice(1) : rows;
 
-      const imported = dataRows
-        .filter((cols) => cols[0])
-        .map((cols) => createWorker(cols[0], cols[1], cols[2]));
+      const imported = dataRows.filter((cols) => cols[0]);
 
       if (imported.length === 0) {
         setCsvError('No workers found. Expected columns: Name, Weight, Chop Owned.');
         return;
       }
 
-      setWorkers((prev) => [...imported, ...prev]);
-      setCsvFileName('');
-      setShowImportModal(false);
-      e.target.value = '';
+      void (async () => {
+        try {
+          for (const cols of imported) {
+            const numericWeight = parseFloat(cols[1]) || 0;
+            const initialWeightLbs = weightUnit === 'g'
+              ? numericWeight / GRAMS_PER_POUND
+              : numericWeight;
+            await createWorker({
+              name: cols[0],
+              initialWeightLbs: Math.round(initialWeightLbs * 10000) / 10000,
+              initialChopBalance: Math.round((parseFloat(cols[2]) || 0) * 100) / 100,
+            });
+          }
+          setCsvFileName('');
+          setShowImportModal(false);
+          fileInput.value = '';
+        } catch (error) {
+          setCsvError(`Could not import workers: ${error.message}`);
+        }
+      })();
     };
     reader.onerror = () => setCsvError('Could not read the CSV file.');
     reader.readAsText(file);
@@ -179,6 +164,7 @@ export default function Workers() {
   return (
     <main className="dashboard-content">
       <section className="panel records-page-panel" aria-label="Workers Directory">
+        {formError && <p className="auth-notice" role="alert">{formError}</p>}
         <div className="panel-header records-toolbar">
           <h2 className="panel-title">Workers ({filteredWorkers.length})</h2>
 

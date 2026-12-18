@@ -103,6 +103,39 @@ const createFakePool = () => ({
   },
 });
 
+const createRecordMutationPool = () => {
+  const pool = createFakePool();
+  const baseQuery = pool.query.bind(pool);
+  const writes = { records: 0, weights: 0, prices: 0, amounts: 0 };
+  let insertedRecord;
+
+  pool.query = async (sql, values) => {
+    if (sql.includes('DELETE FROM records')) return { rowCount: 1 };
+    if (sql.includes('DELETE FROM users u')) return { rowCount: 0 };
+    return baseQuery(sql, values);
+  };
+  pool.connect = async () => ({
+    async query(sql, values = []) {
+      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return { rows: [] };
+      if (sql.includes('INSERT INTO records (') && sql.includes('record_id, workspace_id')) {
+        if (insertedRecord) return { rows: [], rowCount: 0 };
+        insertedRecord = { record_id: values[0], happened_at: values[4] };
+        writes.records += 1;
+        return { rows: [insertedRecord], rowCount: 1 };
+      }
+      if (sql.includes('SELECT record_id, happened_at FROM records')) {
+        return { rows: insertedRecord ? [insertedRecord] : [] };
+      }
+      if (sql.includes('INSERT INTO record_weights')) writes.weights += 1;
+      if (sql.includes('INSERT INTO record_prices')) writes.prices += 1;
+      if (sql.includes('INSERT INTO record_amounts')) writes.amounts += 1;
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  });
+  return { pool, writes };
+};
+
 const createProvisioningPool = () => {
   const profiles = new Map();
   let nextId = 1;
@@ -326,4 +359,74 @@ test('environment admin login provisions an admin session and rejects incorrect 
   });
   assert.equal(nonAdminLogin.status, 404);
   assert.equal((await nonAdminLogin.json()).error.code, 'NOT_ENV_ADMIN');
+});
+
+test('record deletion is admin-only', async (t) => {
+  const pool = createFakePool();
+  const baseQuery = pool.query.bind(pool);
+  let deletionCount = 0;
+  pool.query = async (sql, values) => {
+    if (sql.includes('DELETE FROM records')) {
+      deletionCount += 1;
+      return { rowCount: 1 };
+    }
+    return baseQuery(sql, values);
+  };
+  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  t.after(() => server.close());
+
+  const memberResponse = await fetch(`${baseUrl}/api/records/00000000-0000-4000-8000-000000000010`, {
+    method: 'DELETE',
+    headers: { authorization: 'Bearer member-token' },
+  });
+  assert.equal(memberResponse.status, 403);
+  assert.equal(deletionCount, 0);
+
+  const adminResponse = await fetch(`${baseUrl}/api/records/00000000-0000-4000-8000-000000000010`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminResponse.status, 204);
+  assert.equal(deletionCount, 1);
+});
+
+test('record create retries are idempotent and do not duplicate amounts', async (t) => {
+  const { pool, writes } = createRecordMutationPool();
+  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  t.after(() => server.close());
+  const recordId = '00000000-0000-4000-8000-000000000011';
+
+  const createRequest = () => fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      id: recordId,
+      workerId: '00000000-0000-4000-8000-000000000012',
+      category: 'payout',
+      happenedAt: '2026-01-01T10:00:00.000Z',
+      weightLbs: 2,
+      pricePerPound: 100,
+      amounts: { amount_paid: 200 },
+    }),
+  });
+
+  assert.equal((await createRequest()).status, 201);
+  assert.equal((await createRequest()).status, 200);
+  assert.deepEqual(writes, { records: 1, weights: 1, prices: 1, amounts: 1 });
+});
+
+test('permanent account removal is blocked before the retention period', async (t) => {
+  const { pool } = createRecordMutationPool();
+  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  t.after(() => server.close());
+
+  const response = await fetch(`${baseUrl}/api/accounts/00000000-0000-4000-8000-000000000013`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error.code, 'ACCOUNT_RETENTION');
 });

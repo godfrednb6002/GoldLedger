@@ -9,6 +9,12 @@ import Auth from './pages/Auth.jsx';
 import Accounts from './pages/Accounts.jsx';
 import { authClient } from './data/auth.js';
 import { loadCurrentUser, logoutEnvAdmin } from './data/api.js';
+import {
+  cacheWorkspaceUser,
+  clearCachedWorkspaceUser,
+  loadCachedWorkspaceUser,
+  WorkspaceDataProvider,
+} from './data/WorkspaceDataContext.jsx';
 
 const ROUTES = {
   '/login': 'Sign in | GoldLedger',
@@ -28,6 +34,9 @@ const NAV_PATHS = {
   accounts: '/accounts',
   settings: '/settings',
 };
+
+const isConnectionFailure = (error) =>
+  !navigator.onLine || error instanceof TypeError || error.status >= 500;
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -54,27 +63,45 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const restoreSession = async () => {
+      const cachedUser = await loadCachedWorkspaceUser().catch(() => null);
       try {
         const { data, error } = await authClient.getSession();
         let user = null;
         if (!error && data?.session) {
-          user = await loadCurrentUser();
+          try {
+            user = await loadCurrentUser();
+          } catch (sessionError) {
+            if (isConnectionFailure(sessionError) && cachedUser) user = cachedUser;
+            else throw sessionError;
+          }
         } else {
           try {
             user = await loadCurrentUser();
           } catch (sessionError) {
-            if (sessionError.status !== 401 || error) throw error || sessionError;
+            if (isConnectionFailure(sessionError) && cachedUser) user = cachedUser;
+            else if (sessionError.status !== 401 || error) throw error || sessionError;
           }
         }
         if (user) {
           if (active) {
+            await cacheWorkspaceUser(user).catch((cacheError) => {
+              if (!active) return;
+              setAuthError(`Offline sign-in could not be saved: ${cacheError.message}`);
+            });
+            if (!active) return;
             setCurrentUser(user);
             sessionStorage.setItem('goldledger-pending-email', user.email);
             sessionStorage.setItem('goldledger-account-status', user.status);
           }
         }
       } catch (error) {
-        if (active) setAuthError(`Could not restore your session: ${error.message}`);
+        if (active && isConnectionFailure(error) && cachedUser) {
+          setCurrentUser(cachedUser);
+          sessionStorage.setItem('goldledger-pending-email', cachedUser.email);
+          sessionStorage.setItem('goldledger-account-status', cachedUser.status);
+        } else if (active) {
+          setAuthError(`Could not restore your session: ${error.message}`);
+        }
       } finally {
         if (active) setIsLoadingAuth(false);
       }
@@ -116,6 +143,9 @@ export default function App() {
   }, [currentPath, currentUser, isLoadingAuth, authError]);
 
   const handleAuthenticated = (user) => {
+    void cacheWorkspaceUser(user).catch((error) => {
+      setAuthError(`Offline sign-in could not be saved: ${error.message}`);
+    });
     setCurrentUser(user);
     sessionStorage.setItem('goldledger-pending-email', user.email);
     sessionStorage.removeItem('goldledger-pending-verification');
@@ -131,6 +161,7 @@ export default function App() {
       sessionStorage.removeItem('goldledger-pending-email');
       sessionStorage.removeItem('goldledger-pending-verification');
       sessionStorage.removeItem('goldledger-account-status');
+      await clearCachedWorkspaceUser();
       setCurrentUser(null);
       setAuthError('');
       navigate('/login');
@@ -187,33 +218,35 @@ export default function App() {
     : 'Dashboard';
 
   return (
-    <div className="app-shell">
-      <Sidebar
-        activeNav={activeNav}
-        isAdmin={currentUser.role === 'admin'}
-        onSelectNav={(navItem) => {
-          if (navItem === 'logout') {
-            void handleLogout();
-            return;
-          }
-          navigate(NAV_PATHS[navItem] || '/dashboard');
-        }}
-      />
+    <WorkspaceDataProvider user={currentUser}>
+      <div className="app-shell">
+        <Sidebar
+          activeNav={activeNav}
+          isAdmin={currentUser.role === 'admin'}
+          onSelectNav={(navItem) => {
+            if (navItem === 'logout') {
+              void handleLogout();
+              return;
+            }
+            navigate(NAV_PATHS[navItem] || '/dashboard');
+          }}
+        />
 
-      <div className="main-area">
-        <Topbar title={pageTitle} user={currentUser} />
-        {activeNav === 'accounts' && currentUser.role === 'admin' ? (
-          <Accounts />
-        ) : activeNav === 'records' ? (
-          <Records />
-        ) : activeNav === 'workers' ? (
-          <Workers />
-        ) : activeNav === 'settings' ? (
-          <Settings isAdmin={currentUser.role === 'admin'} />
-        ) : (
-          <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
-        )}
+        <div className="main-area">
+          <Topbar title={pageTitle} user={currentUser} />
+          {activeNav === 'accounts' && currentUser.role === 'admin' ? (
+            <Accounts />
+          ) : activeNav === 'records' ? (
+            <Records isAdmin={currentUser.role === 'admin'} />
+          ) : activeNav === 'workers' ? (
+            <Workers />
+          ) : activeNav === 'settings' ? (
+            <Settings isAdmin={currentUser.role === 'admin'} />
+          ) : (
+            <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+          )}
+        </div>
       </div>
-    </div>
+    </WorkspaceDataProvider>
   );
 }

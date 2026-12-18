@@ -48,16 +48,36 @@ The browser obtains a short-lived JWT from Neon Auth and sends it to the API as
 a bearer token. The API validates the signature against the branch JWKS URL,
 then enforces account approval and admin permissions before accessing data.
 
-## Initial endpoints
+## Shared data and offline use
+
+The frontend reads the shared workspace from the API and keeps a per-user
+snapshot and mutation queue in IndexedDB. Production builds register a service
+worker to cache the app shell. Users need to sign in and open the app online at
+least once before using the cached workspace offline. Changes made offline are
+queued and sent when the API is reachable again; the browser warns before a tab
+is closed with unsynced changes. An administrator resolves settings and worker
+status conflicts from the Sync panel.
+
+The Sync panel retains successful-sync notices for five minutes. This expiry
+does not delete workers, records, account profiles, or business history.
+Deactivated accounts retain their profiles for 30 days before an administrator
+can permanently remove a profile; historical records remain and creator
+references are set to null.
+
+## API endpoints
 
 - `GET /api/health`
 - `GET /api/auth/me`
 - `GET /api/accounts/pending` (admin)
 - `PATCH /api/accounts/:userId/approval` (admin; `approved` or `rejected`)
+- `GET /api/accounts` (admin)
+- `POST /api/accounts/:userId/deactivate` (admin)
+- `DELETE /api/accounts/:userId` (admin; deactivated for 30 days)
+- `GET /api/sync/conflicts` and `POST /api/sync/conflicts/:conflictId/resolve` (admin)
 - `GET /api/settings`; `PUT /api/settings` (admin)
 - `GET /api/workers`; `POST /api/workers`; `PATCH /api/workers/:workerId/status`
-- `GET /api/records`; `POST /api/records`
+- `GET /api/records`; `POST /api/records`; `DELETE /api/records/:recordId` (admin)
 - `GET /api/exports/records.csv`; `GET /api/exports/workers.csv` (admin)
 
-The frontend is not yet wired to these endpoints; its current local demo storage
-continues to operate until a separate API integration change.
+Run `npm test` in `backend` for API tests and `npm --prefix frontend run build`
+from the repository root to verify the frontend production build.

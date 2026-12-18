@@ -29,6 +29,11 @@ export const saveRecords = (records) => {
 };
 
 const parseRecordDate = (record) => {
+  if (typeof record.happenedAt === 'string') {
+    const happenedAt = new Date(record.happenedAt);
+    if (Number.isFinite(happenedAt.getTime())) return happenedAt;
+  }
+
   const dateTime = record.dateTime || record.time;
   if (typeof dateTime !== 'string') return null;
 
@@ -39,7 +44,9 @@ const parseRecordDate = (record) => {
 
   const [, day, month, year, hour, minute, meridiem] = match;
   const parsedHour = hour
-    ? (Number(hour) % 12) + (meridiem.toUpperCase() === 'PM' ? 12 : 0)
+    ? meridiem
+      ? (Number(hour) % 12) + (meridiem.toUpperCase() === 'PM' ? 12 : 0)
+      : Number(hour)
     : 0;
   const date = new Date(
     Number(year),

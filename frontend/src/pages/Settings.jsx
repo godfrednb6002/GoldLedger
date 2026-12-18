@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ORDERS, TOP_WORKERS } from '../data/dashboardData.js';
+import { useEffect, useState } from 'react';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
 const DEFAULT_SETTINGS = {
   shopName: 'GoldLedger',
@@ -33,17 +33,49 @@ const downloadCsv = (filename, rows) => {
 };
 
 export default function Settings({ isAdmin }) {
+  const {
+    settings: sharedSettings,
+    records,
+    workers,
+    mutations,
+    saveSettings,
+    connectivity,
+  } = useWorkspaceData();
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const settingsQueued = mutations.some(
+    (mutation) => mutation.kind === 'settings.update'
+  );
+
+  useEffect(() => {
+    if (!sharedSettings) return;
+    setSettings({
+      shopName: sharedSettings.shopName,
+      currency: sharedSettings.currency,
+      pricePerPound: String(sharedSettings.pricePerPound),
+      weightUnit: sharedSettings.weightUnit,
+    });
+  }, [sharedSettings]);
 
   const updateField = (key, value) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
     setSaved(false);
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    setSaved(true);
+    setError('');
+    setIsSaving(true);
+    try {
+      await saveSettings(settings);
+      setSaved(true);
+    } catch (saveError) {
+      setError(`Could not save settings: ${saveError.message}`);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleExportRecords = () => {
@@ -57,7 +89,7 @@ export default function Settings({ isAdmin }) {
       'Total (GHS)',
       'Date & Time',
     ];
-    const rows = ORDERS.map((order) => {
+    const rows = records.map((order) => {
       const amountPaid = Number(order.amountPaid ?? 0);
       const tips = order.tips === null || order.tips === undefined
         ? '-'
@@ -78,14 +110,12 @@ export default function Settings({ isAdmin }) {
   };
 
   const handleExportWorkers = () => {
-    const header = ['Name', 'Total Weight (lbs)', 'Company'];
-    const rows = TOP_WORKERS.map((worker) => [
+    const rows = workers.map((worker) => [
       worker.name,
       worker.weightLbs,
-      worker.company || '',
     ]);
 
-    downloadCsv('goldledger-workers.csv', [header, ...rows]);
+    downloadCsv('goldledger-workers.csv', [['Name', 'Total Weight (lbs)'], ...rows]);
   };
 
   return (
@@ -96,6 +126,7 @@ export default function Settings({ isAdmin }) {
         </div>
 
         <form className="settings-form" onSubmit={handleSave}>
+          {error && <p className="auth-notice" role="alert">{error}</p>}
           <div className="settings-section">
             <h3 className="settings-section-title">General</h3>
 
@@ -105,7 +136,8 @@ export default function Settings({ isAdmin }) {
                 type="text"
                 value={settings.shopName}
                 onChange={(e) => updateField('shopName', e.target.value)}
-                readOnly={!isAdmin}
+                maxLength={120}
+                disabled={!isAdmin}
                 aria-describedby={!isAdmin ? 'shop-name-permission' : undefined}
               />
               {!isAdmin && (
@@ -120,6 +152,7 @@ export default function Settings({ isAdmin }) {
               <select
                 value={settings.currency}
                 onChange={(e) => updateField('currency', e.target.value)}
+                disabled={!isAdmin}
               >
                 <option value="GHS">GHS (Cedi)</option>
                 <option value="USD">USD (Dollar)</option>
@@ -134,6 +167,7 @@ export default function Settings({ isAdmin }) {
                 min="0"
                 value={settings.pricePerPound}
                 onChange={(e) => updateField('pricePerPound', e.target.value)}
+                disabled={!isAdmin}
               />
             </label>
 
@@ -142,6 +176,7 @@ export default function Settings({ isAdmin }) {
               <select
                 value={settings.weightUnit}
                 onChange={(e) => updateField('weightUnit', e.target.value)}
+                disabled={!isAdmin}
               >
                 <option value="lbs">lbs</option>
                 <option value="g">g</option>
@@ -176,14 +211,22 @@ export default function Settings({ isAdmin }) {
             </div>
           )}
 
-          <div className="settings-actions">
-            <button type="submit" className="primary-pill-btn">
-              Save settings
-            </button>
-            {saved && (
-              <span className="settings-saved">Settings saved.</span>
-            )}
-          </div>
+          {isAdmin && (
+            <div className="settings-actions">
+              <button type="submit" className="primary-pill-btn" disabled={isSaving}>
+                {isSaving ? 'Saving...' : 'Save settings'}
+              </button>
+              {saved && (
+                <span className="settings-saved">
+                  {connectivity === 'offline'
+                    ? 'Saved offline; will sync when online.'
+                    : settingsQueued
+                    ? 'Saved locally; sync pending.'
+                    : 'Settings saved.'}
+                </span>
+              )}
+            </div>
+          )}
         </form>
       </section>
     </main>

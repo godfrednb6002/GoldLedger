@@ -2,6 +2,20 @@ import { authClient } from './auth.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000';
 
+export const checkApiHealth = async () => {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(new URL('/api/health', API_BASE_URL), {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    return response.ok;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+};
+
 export const apiRequest = async (path, options = {}) => {
   const sessionResult = await authClient.getSession();
 
@@ -22,6 +36,7 @@ export const apiRequest = async (path, options = {}) => {
     const error = new Error(result?.error?.message || 'The request could not be completed.');
     error.status = response.status;
     error.code = result?.error?.code;
+    error.details = result;
     throw error;
   }
 

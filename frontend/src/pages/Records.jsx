@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FILTER_TABS } from '../data/dashboardData.js';
-import { loadRecords, saveRecords } from '../data/recordStore.js';
-import { loadWorkers } from '../data/workerStore.js';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { fetchGoldPricePerPound } from '../data/goldPrice.js';
 import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
@@ -39,9 +38,8 @@ const parseGhsAmount = (value) => {
   return Number.isFinite(numeric) ? numeric : 0;
 };
 
-export default function Records() {
-  const [records, setRecords] = useState(loadRecords);
-  const [workers] = useState(loadWorkers);
+export default function Records({ isAdmin }) {
+  const { records, workers, settings, createRecord, deleteRecord } = useWorkspaceData();
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('lbs');
@@ -58,8 +56,23 @@ export default function Records() {
   const [pricePerPoundInput, setPricePerPoundInput] = useState(String(DEFAULT_PRICE_PER_POUND));
   const [livePriceStatus, setLivePriceStatus] = useState('idle'); // idle | loading | ready | error
   const [showTotal, setShowTotal] = useState(true);
+  const [formError, setFormError] = useState('');
+  const [isSavingRecord, setIsSavingRecord] = useState(false);
+
+  useEffect(() => {
+    if (settings?.weightUnit) setWeightUnit(settings.weightUnit);
+    if (settings?.pricePerPound !== undefined) {
+      setPricePerPoundInput(String(settings.pricePerPound));
+    }
+  }, [settings?.weightUnit, settings?.pricePerPound]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filterTabs = FILTER_TABS.map((tab) => ({
+    ...tab,
+    count: tab.key === 'all'
+      ? records.length
+      : records.filter((record) => record.category === tab.key).length,
+  }));
   const filteredRecords = records.filter((record) => {
     const matchesCategory = activeFilter === 'all' || record.category === activeFilter;
     const matchesQuery =
@@ -124,7 +137,7 @@ export default function Records() {
     setAmountAllowedInput('');
     setPayChop(false);
     setChopDeductionInput('');
-    setPricePerPoundInput(String(DEFAULT_PRICE_PER_POUND));
+    setPricePerPoundInput(String(settings?.pricePerPound ?? DEFAULT_PRICE_PER_POUND));
     setLivePriceStatus('idle');
   };
 
@@ -154,6 +167,7 @@ export default function Records() {
           const amount = parseGhsAmount(record.amountPaid ?? record.tips);
           if (record.category === 'chops') return total + amount;
           if (record.category === 'chops-paid') return total - amount;
+          if (record.category === 'payout') return total - Number(record.chopPaidBack || 0);
           return total;
         }, 0)
       )
@@ -182,7 +196,7 @@ export default function Records() {
     goldValue - chopPaidBack - amountAllowedByWorker
   );
 
-  const handleAddRecord = (e) => {
+  const handleAddRecord = async (e) => {
     e.preventDefault();
     if (!workerName.trim() || !selectedType) return;
 
@@ -191,46 +205,59 @@ export default function Records() {
       weightUnit === 'g' ? numericWeightValue / GRAMS_PER_POUND : numericWeightValue;
     const numericAmount = parseFloat(amountInput) || 0;
     const numericAmountAllowed = parseFloat(amountAllowedInput) || 0;
-    const nextId = `#${10600 + records.length}`;
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const dateStr = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
-    const timeStr = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const dateTimeStr = `${dateStr} ${timeStr}`;
+    const amounts = selectedType === 'payout'
+      ? {
+          amount_paid: Math.round(Math.max(0, amountToBePaid) * 100) / 100,
+          ...(numericAmountAllowed > 0
+            ? { amount_allowed: Math.round(numericAmountAllowed * 100) / 100 }
+            : {}),
+          ...(chopPaidBack > 0
+            ? { chop_paid_back: Math.round(chopPaidBack * 100) / 100 }
+            : {}),
+        }
+      : {
+          [selectedType === 'chops' ? 'chops_given' : 'chops_repaid']:
+            Math.round(numericAmount * 100) / 100,
+        };
 
-    const isChopsRecord = selectedType === 'chops' || selectedType === 'chops-paid';
-    const amountPaid = selectedType === 'payout' ? Math.max(0, amountToBePaid) : numericAmount;
-    const tipsAmount = selectedType === 'payout' ? numericAmountAllowed : 0;
+    setFormError('');
+    setIsSavingRecord(true);
+    try {
+      await createRecord({
+        workerName: workerName.trim(),
+        category: selectedType,
+        ...(selectedType === 'payout'
+          ? {
+              weightLbs: Math.round(weightLbs * 10000) / 10000,
+              pricePerPound,
+            }
+          : {}),
+        amounts,
+      });
+      closeModal();
+    } catch (error) {
+      setFormError(`Could not save record: ${error.message}`);
+    } finally {
+      setIsSavingRecord(false);
+    }
+  };
 
-    const newRecord = {
-      id: nextId,
-      worker: workerName.trim(),
-      ...(selectedType === 'payout'
-        ? { weightLbs: Math.round(weightLbs * 100) / 100 }
-        : {}),
-      dateTime: dateTimeStr,
-      amountPaid,
-      tips: tipsAmount,
-      category: selectedType,
-      ...(isChopsRecord ? { amount: numericAmount } : {}),
-      ...(selectedType === 'payout' ? { pricePerPound } : {}),
-    };
-
-    const nextRecords = [newRecord, ...records];
-    saveRecords(nextRecords);
-    setRecords(nextRecords);
-    closeModal();
+  const handleDeleteRecord = async (record) => {
+    if (!window.confirm(`Permanently delete record ${record.displayId || record.id}?`)) return;
+    try {
+      await deleteRecord(record.id);
+    } catch (error) {
+      setFormError(`Could not delete record: ${error.message}`);
+    }
   };
 
   return (
     <main className="dashboard-content">
       <section className="panel records-page-panel" aria-label="Records Management">
+        {formError && <p className="auth-notice" role="alert">{formError}</p>}
         <div className="panel-header records-toolbar">
           <div className="filter-tabs" role="tablist" aria-label="Record filters">
-            {FILTER_TABS.map((tab) => {
+            {filterTabs.map((tab) => {
               const isActive = activeFilter === tab.key;
               const count =
                 tab.key === 'all'
@@ -331,12 +358,13 @@ export default function Records() {
                 <th>Tips (GHS)</th>
                 {showTotal && <th>Total (GHS)</th>}
                 <th>Date &amp; Time</th>
+                {isAdmin && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={showTotal ? 8 : 7} className="empty-state">
+                  <td colSpan={(showTotal ? 8 : 7) + (isAdmin ? 1 : 0)} className="empty-state">
                     No matching records found.
                   </td>
                 </tr>
@@ -348,7 +376,7 @@ export default function Records() {
                   const totalValue = amountPaidValue + (tipsValue ?? 0);
                   return (
                     <tr key={record.id}>
-                      <td>{record.id}</td>
+                      <td>{record.displayId || record.id}</td>
                       <td>{record.worker}</td>
                       <td>{formatWeight(record.weightLbs)}</td>
                       <td>
@@ -372,6 +400,17 @@ export default function Records() {
                       </td>
                       {showTotal && <td>{formatMoney(totalValue)}</td>}
                       <td>{record.dateTime || record.time || '-'}</td>
+                      {isAdmin && (
+                        <td>
+                          <button
+                            type="button"
+                            className="secondary-pill-btn"
+                            onClick={() => void handleDeleteRecord(record)}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
@@ -657,8 +696,8 @@ export default function Records() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="primary-pill-btn">
-                  Save Record
+                <button type="submit" className="primary-pill-btn" disabled={isSavingRecord}>
+                  {isSavingRecord ? 'Saving...' : 'Save Record'}
                 </button>
               </div>
             </form>

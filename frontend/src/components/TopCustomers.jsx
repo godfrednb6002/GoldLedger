@@ -1,9 +1,14 @@
-import { TOP_WORKERS } from '../data/dashboardData.js';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { ArrowUpRightIcon } from './Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 
 export default function TopCustomers({ weightUnit }) {
+  const { workers } = useWorkspaceData();
+  const topWorkers = [...workers]
+    .sort((left, right) => right.weightLbs - left.weightLbs)
+    .slice(0, 6);
+
   return (
     <section className="panel customers-panel" aria-label="Top Workers">
       <div className="panel-header">
@@ -11,9 +16,9 @@ export default function TopCustomers({ weightUnit }) {
       </div>
 
       <div className="customers-grid">
-        {TOP_WORKERS.length === 0 ? (
+        {topWorkers.length === 0 ? (
           <p className="empty-state">No workers added yet.</p>
-        ) : TOP_WORKERS.map((worker) => {
+        ) : topWorkers.map((worker) => {
           const weightValue =
             weightUnit === 'g'
               ? Math.round(worker.weightLbs * GRAMS_PER_POUND).toLocaleString()
@@ -27,7 +32,7 @@ export default function TopCustomers({ weightUnit }) {
                 </div>
                 <div>
                   <div className="customer-name">{worker.name}</div>
-                  <div className="customer-company">{worker.company}</div>
+                  <div className="customer-company">{worker.recordsCount} records</div>
                 </div>
               </div>
               <div className="customer-footer">
