@@ -96,7 +96,7 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
           aria-label={`${shopName} Dashboard`}
         >
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="14" cy="14" r="13" fill="#E5FF3B" />
+            <circle cx="14" cy="14" r="13" fill="var(--accent)" />
             <circle cx="10" cy="10" r="2" fill="#0D0D0D" />
             <circle cx="17.5" cy="9.5" r="1.5" fill="#0D0D0D" />
             <circle cx="12" cy="17.5" r="1.8" fill="#0D0D0D" />

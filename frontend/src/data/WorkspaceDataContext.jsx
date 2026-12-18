@@ -165,6 +165,17 @@ export const WorkspaceDataProvider = ({ user, children }) => {
   const isMountedRef = useRef(true);
   const userId = user.id;
 
+  useEffect(() => {
+    const themeConnectivity = connectivity === 'checking'
+      ? (navigator.onLine ? 'online' : 'offline')
+      : connectivity;
+    document.documentElement.dataset.connectivity = themeConnectivity;
+  }, [connectivity]);
+
+  useEffect(() => () => {
+    delete document.documentElement.dataset.connectivity;
+  }, []);
+
   const replaceData = useCallback(async (nextData) => {
     dataRef.current = nextData;
     await saveSnapshot(userId, nextData);

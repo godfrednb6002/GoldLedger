@@ -61,6 +61,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (currentUser?.status === 'approved') return undefined;
+
+    const updateConnectivityTheme = () => {
+      document.documentElement.dataset.connectivity = navigator.onLine ? 'online' : 'offline';
+    };
+    updateConnectivityTheme();
+    window.addEventListener('online', updateConnectivityTheme);
+    window.addEventListener('offline', updateConnectivityTheme);
+    return () => {
+      window.removeEventListener('online', updateConnectivityTheme);
+      window.removeEventListener('offline', updateConnectivityTheme);
+    };
+  }, [currentUser?.status]);
+
+  useEffect(() => {
     let active = true;
     const restoreSession = async () => {
       const cachedUser = await loadCachedWorkspaceUser().catch(() => null);
