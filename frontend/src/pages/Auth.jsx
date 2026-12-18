@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { authClient } from '../data/auth.js';
-import { loadCurrentUser } from '../data/api.js';
+import { loadCurrentUser, verifyAdminPassword } from '../data/api.js';
+
+const CONFIGURED_ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase();
 
 const PLACEHOLDER_EXAMPLES = {
   fullName: ['Enter your full name', 'Alex Morgan', 'Jordan Mensah', 'Ama Owusu'],
@@ -131,7 +133,14 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     otp: '',
   });
   const isSignUp = mode === 'signup';
-  const effectiveLoginMethod = loginMethod;
+  const currentEmail = fieldValues.email.trim().toLowerCase();
+  const isAdminEmail =
+    Boolean(CONFIGURED_ADMIN_EMAIL) &&
+    currentEmail === CONFIGURED_ADMIN_EMAIL;
+  const requiresTwoStep = !isSignUp && isAdminEmail;
+  const effectiveLoginMethod = requiresTwoStep
+    ? emailOtpRequestedFor === currentEmail ? 'otp' : 'password'
+    : loginMethod;
   const pendingEmail = sessionStorage.getItem('goldledger-pending-email') || '';
   const needsEmailVerification =
     sessionStorage.getItem('goldledger-pending-verification') === 'true';
@@ -197,6 +206,30 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
       }
 
       const email = String(formData.get('email')).trim().toLowerCase();
+      const emailRequiresTwoStep = Boolean(CONFIGURED_ADMIN_EMAIL) && email === CONFIGURED_ADMIN_EMAIL;
+      if (emailRequiresTwoStep) {
+        if (emailOtpRequestedFor !== email) {
+          const password = String(formData.get('password'));
+          await verifyAdminPassword(email, password);
+          const { error } = await authClient.emailOtp.sendVerificationOtp({
+            email,
+            type: 'sign-in',
+          });
+          if (error) throw error;
+          setEmailOtpRequestedFor(email);
+          setFieldValues((previous) => ({ ...previous, email, otp: '' }));
+          setNotice('Password verified. Enter the sign-in code sent to your email.');
+          return;
+        }
+
+        const { error } = await authClient.signIn.emailOtp({
+          email: emailOtpRequestedFor,
+          otp: String(formData.get('otp')).trim(),
+        });
+        if (error) throw error;
+        onAuthenticated(await loadCurrentUser());
+        return;
+      }
 
       if (!isSignUp && loginMethod === 'otp') {
         if (!emailOtpRequestedFor) {
@@ -548,7 +581,6 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                   ? 'Create account'
                   : effectiveLoginMethod === 'otp'
                   ? emailOtpRequestedFor ? 'Verify and sign in' : 'Send sign-in code'
-                  : requiresTwoStep ? 'Continue to email code'
                   : 'Sign in'}
               </button>
             </form>
