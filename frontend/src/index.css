@@ -1786,6 +1786,83 @@ button {
   height: auto;
 }
 
+/* Loading screen */
+.loading-screen {
+  position: relative;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(ellipse 60% 50% at 50% 40%, rgba(229, 255, 59, 0.07), transparent 70%), #0b0b0b;
+}
+
+.loading-screen-glow {
+  position: absolute;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 30% 30%, rgba(229, 255, 59, 0.1), transparent 35%),
+    radial-gradient(circle at 70% 65%, rgba(229, 255, 59, 0.06), transparent 38%);
+  animation: loadingGlow 8s ease-in-out infinite alternate;
+}
+
+.loading-screen-content {
+  position: relative;
+  z-index: 1;
+  width: min(360px, calc(100vw - 48px));
+  text-align: center;
+}
+
+.loading-screen-brand {
+  justify-content: center;
+  margin-bottom: 40px;
+}
+
+.loading-screen-label {
+  margin: 0 0 18px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.loading-bar {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(229, 255, 59, 0.1);
+}
+
+.loading-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(229, 255, 59, 0.25), var(--accent));
+  box-shadow: 0 0 16px rgba(229, 255, 59, 0.45);
+  animation: loadingSlide 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.loading-screen-hint {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+@keyframes loadingSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(360%); }
+}
+
+@keyframes loadingGlow {
+  from { transform: translate3d(-2%, -2%, 0) scale(1); }
+  to { transform: translate3d(3%, 3%, 0) scale(1.08); }
+}
+
 /* Authentication */
 .auth-page {
   position: relative;
@@ -2152,7 +2229,9 @@ button {
   .auth-bg-spark,
   .auth-bg-ring,
   .auth-bg-scan,
-  .auth-bg-node {
+  .auth-bg-node,
+  .loading-screen-glow,
+  .loading-bar-fill {
     animation: none !important;
   }
 }

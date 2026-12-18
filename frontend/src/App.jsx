@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import Topbar from './components/Topbar.jsx';
+import LoadingScreen from './components/LoadingScreen.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Records from './pages/Records.jsx';
 import Workers from './pages/Workers.jsx';
@@ -186,7 +187,7 @@ export default function App() {
   };
 
   if (isLoadingAuth) {
-    return <main className="auth-page"><p role="status">Checking your account...</p></main>;
+    return <LoadingScreen label="Checking your account" />;
   }
 
   if (authError) {
