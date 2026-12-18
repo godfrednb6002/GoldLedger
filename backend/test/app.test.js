@@ -3,7 +3,7 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
-import { createAdminSessionToken } from '../src/auth.js';
+import { createAdminPasswordProofToken } from '../src/auth.js';
 
 const ADMIN_ID = 'e4eaa7a8-4578-4337-87a2-18e9d8b33002';
 const MEMBER_ID = 'e4eaa7a8-4578-4337-87a2-18e9d8b33003';
@@ -52,17 +52,13 @@ const verifyToken = async (token) => {
 const createTestServer = async (pool) => {
   const config = {
     frontendOrigin: 'http://localhost:5173',
-    isProduction: false,
     adminEmail: 'admin@gmail.com',
     adminPasswordSalt: ADMIN_PASSWORD_SALT,
     adminPasswordHash: ADMIN_PASSWORD_HASH,
     adminSessionSecret: ADMIN_SESSION_SECRET,
   };
-  const adminToken = await createAdminSessionToken({
-    sub: ADMIN_ID,
-    email: 'admin@gmail.com',
-    name: 'Admin',
-  }, config);
+  const adminProof = await createAdminPasswordProofToken(config);
+  const adminToken = 'admin-token';
   const app = createApp(pool, config, verifyToken);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -70,8 +66,14 @@ const createTestServer = async (pool) => {
     server,
     baseUrl: `http://127.0.0.1:${server.address().port}`,
     adminToken,
+    adminCookie: `goldledger_admin_password_verified=${adminProof}`,
   };
 };
+
+const adminHeaders = (adminToken, adminCookie) => ({
+  authorization: `Bearer ${adminToken}`,
+  cookie: adminCookie,
+});
 
 const createFakePool = () => ({
   async query(sql, values) {
@@ -168,9 +170,10 @@ const createRecordMutationPool = () => {
   return { pool, writes };
 };
 
-const createProvisioningPool = () => {
+const createProvisioningPool = (existingAdmin = null) => {
   const profiles = new Map();
   let nextId = 1;
+  if (existingAdmin) profiles.set(existingAdmin.auth_subject, existingAdmin);
 
   const userBySubject = (subject) => {
     const user = profiles.get(subject);
@@ -293,7 +296,7 @@ test('Neon identities require verified email and expose the approval state', asy
 });
 
 test('verified Neon identities are provisioned as members, while the configured admin is approved', async (t) => {
-  const { server, baseUrl } = await createTestServer(createProvisioningPool());
+  const { server, baseUrl, adminCookie } = await createTestServer(createProvisioningPool());
   t.after(() => server.close());
 
   const memberResponse = await fetch(`${baseUrl}/api/auth/me`, {
@@ -309,7 +312,10 @@ test('verified Neon identities are provisioned as members, while the configured 
   });
 
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`, {
-    headers: { authorization: 'Bearer fresh-admin-token' },
+    headers: {
+      authorization: 'Bearer fresh-admin-token',
+      cookie: adminCookie,
+    },
   });
   assert.equal(adminResponse.status, 200);
   assert.deepEqual((await adminResponse.json()).user, {
@@ -321,26 +327,72 @@ test('verified Neon identities are provisioned as members, while the configured 
   });
 });
 
-test('verified Neon admin identity replaces the legacy environment subject', async (t) => {
-  const { server, baseUrl } = await createTestServer(createProvisioningPool());
+test('verified Neon admin identity replaces a legacy environment subject', async (t) => {
+  const pool = createProvisioningPool({
+    user_id: 'legacy-admin',
+    auth_subject: 'env-admin:admin@gmail.com',
+    email: 'admin@gmail.com',
+    full_name: 'Administrator',
+    role_code: 'admin',
+    status_code: 'approved',
+  });
+  const { server, baseUrl, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
 
-  const legacyLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'admin@gmail.com', password: ADMIN_PASSWORD }),
-  });
-  assert.equal(legacyLogin.status, 200);
-
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`, {
-    headers: { authorization: 'Bearer fresh-admin-token' },
+    headers: {
+      authorization: 'Bearer fresh-admin-token',
+      cookie: adminCookie,
+    },
   });
   assert.equal(adminResponse.status, 200);
   assert.equal((await adminResponse.json()).user.role, 'admin');
 });
 
+test('admin access requires both password verification and a Neon session', async (t) => {
+  const { server, baseUrl } = await createTestServer(createProvisioningPool());
+  t.after(() => server.close());
+
+  const otpOnly = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { authorization: 'Bearer fresh-admin-token' },
+  });
+  assert.equal(otpOnly.status, 403);
+  assert.equal((await otpOnly.json()).error.code, 'ADMIN_PASSWORD_REQUIRED');
+
+  const wrongPassword = await fetch(`${baseUrl}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@gmail.com', password: 'wrong-password' }),
+  });
+  assert.equal(wrongPassword.status, 401);
+
+  const passwordVerified = await fetch(`${baseUrl}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@gmail.com', password: ADMIN_PASSWORD }),
+  });
+  assert.equal(passwordVerified.status, 200);
+  assert.deepEqual(await passwordVerified.json(), { ok: true });
+  const proofCookie = passwordVerified.headers.get('set-cookie');
+  assert.match(proofCookie, /HttpOnly/);
+
+  const passwordOnly = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { cookie: proofCookie.split(';')[0] },
+  });
+  assert.equal(passwordOnly.status, 401);
+
+  const adminAccess = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: {
+      authorization: 'Bearer fresh-admin-token',
+      cookie: proofCookie.split(';')[0],
+    },
+  });
+  assert.equal(adminAccess.status, 200);
+  assert.equal((await adminAccess.json()).user.role, 'admin');
+});
+
 test('pending users are gated and account approvals require an administrator', async (t) => {
-  const { server, baseUrl, adminToken } = await createTestServer(createFakePool());
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(createFakePool());
   t.after(() => server.close());
 
   const pendingAccess = await fetch(`${baseUrl}/api/settings`, {
@@ -355,67 +407,15 @@ test('pending users are gated and account approvals require an administrator', a
   assert.equal(memberResponse.status, 403);
 
   const adminResponse = await fetch(`${baseUrl}/api/settings`, {
-    headers: { authorization: `Bearer ${adminToken}` },
+    headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(adminResponse.status, 200);
 
   const approvalResponse = await fetch(`${baseUrl}/api/accounts/pending`, {
-    headers: { authorization: `Bearer ${adminToken}` },
+    headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(approvalResponse.status, 200);
   assert.deepEqual(await approvalResponse.json(), { accounts: [] });
-});
-
-test('environment admin login provisions an admin session and rejects incorrect passwords', async (t) => {
-  const { server, baseUrl } = await createTestServer(createProvisioningPool());
-  t.after(() => server.close());
-
-  const failedLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'admin@gmail.com', password: 'wrong-password' }),
-  });
-  assert.equal(failedLogin.status, 401);
-
-  const login = await fetch(`${baseUrl}/api/auth/admin/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'ADMIN@gmail.com', password: ADMIN_PASSWORD }),
-  });
-  assert.equal(login.status, 200);
-  assert.deepEqual((await login.json()).user, {
-    id: 'managed-user-1',
-    email: 'admin@gmail.com',
-    name: 'Administrator',
-    role: 'admin',
-    status: 'approved',
-  });
-  const cookie = login.headers.get('set-cookie');
-  assert.match(cookie, /HttpOnly/);
-
-  const restoredSession = await fetch(`${baseUrl}/api/auth/me`, {
-    headers: {
-      cookie: cookie.split(';')[0],
-      authorization: 'Bearer member-token',
-    },
-  });
-  assert.equal(restoredSession.status, 200);
-  assert.equal((await restoredSession.json()).user.role, 'admin');
-
-  const logout = await fetch(`${baseUrl}/api/auth/admin/logout`, {
-    method: 'POST',
-    headers: { cookie: cookie.split(';')[0] },
-  });
-  assert.equal(logout.status, 204);
-  assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
-
-  const nonAdminLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'member@example.com', password: ADMIN_PASSWORD }),
-  });
-  assert.equal(nonAdminLogin.status, 404);
-  assert.equal((await nonAdminLogin.json()).error.code, 'NOT_ENV_ADMIN');
 });
 
 test('record deletion is admin-only', async (t) => {
@@ -429,7 +429,7 @@ test('record deletion is admin-only', async (t) => {
     }
     return baseQuery(sql, values);
   };
-  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
 
   const memberResponse = await fetch(`${baseUrl}/api/records/00000000-0000-4000-8000-000000000010`, {
@@ -441,7 +441,7 @@ test('record deletion is admin-only', async (t) => {
 
   const adminResponse = await fetch(`${baseUrl}/api/records/00000000-0000-4000-8000-000000000010`, {
     method: 'DELETE',
-    headers: { authorization: `Bearer ${adminToken}` },
+    headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(adminResponse.status, 204);
   assert.equal(deletionCount, 1);
@@ -449,14 +449,14 @@ test('record deletion is admin-only', async (t) => {
 
 test('record create retries are idempotent and do not duplicate amounts', async (t) => {
   const { pool, writes } = createRecordMutationPool();
-  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
   const recordId = '00000000-0000-4000-8000-000000000011';
 
   const createRequest = () => fetch(`${baseUrl}/api/records`, {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${adminToken}`,
+      ...adminHeaders(adminToken, adminCookie),
       'content-type': 'application/json',
     },
     body: JSON.stringify({
@@ -477,19 +477,19 @@ test('record create retries are idempotent and do not duplicate amounts', async 
 
 test('permanent account removal is blocked before the retention period', async (t) => {
   const { pool } = createRecordMutationPool();
-  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
 
   const response = await fetch(`${baseUrl}/api/accounts/00000000-0000-4000-8000-000000000013`, {
     method: 'DELETE',
-    headers: { authorization: `Bearer ${adminToken}` },
+    headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, 'ACCOUNT_RETENTION');
 });
 
 test('members can rename their own account and administrators can rename other accounts', async (t) => {
-  const { server, baseUrl, adminToken } = await createTestServer(createAccountWorkerManagementPool());
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(createAccountWorkerManagementPool());
   t.after(() => server.close());
 
   const memberRename = await fetch(`${baseUrl}/api/accounts/${MEMBER_ID}/name`, {
@@ -518,7 +518,7 @@ test('members can rename their own account and administrators can rename other a
   const adminRename = await fetch(`${baseUrl}/api/accounts/${MEMBER_ID}/name`, {
     method: 'PATCH',
     headers: {
-      authorization: `Bearer ${adminToken}`,
+      ...adminHeaders(adminToken, adminCookie),
       'content-type': 'application/json',
     },
     body: JSON.stringify({ name: 'Admin Updated Member' }),
@@ -531,7 +531,7 @@ test('members can rename their own account and administrators can rename other a
 
 test('approved members can rename workers, but only admins can delete them', async (t) => {
   const pool = createAccountWorkerManagementPool();
-  const { server, baseUrl, adminToken } = await createTestServer(pool);
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
   const workerId = '00000000-0000-4000-8000-000000000014';
 
@@ -556,7 +556,7 @@ test('approved members can rename workers, but only admins can delete them', asy
 
   const adminDelete = await fetch(`${baseUrl}/api/workers/${workerId}`, {
     method: 'DELETE',
-    headers: { authorization: `Bearer ${adminToken}` },
+    headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(adminDelete.status, 204);
 });

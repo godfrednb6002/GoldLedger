@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { authClient } from '../data/auth.js';
-import { loadCurrentUser, loginEnvAdmin } from '../data/api.js';
+import { loadCurrentUser } from '../data/api.js';
 
 const PLACEHOLDER_EXAMPLES = {
   fullName: ['Enter your full name', 'Alex Morgan', 'Jordan Mensah', 'Ama Owusu'],
@@ -131,6 +131,7 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     otp: '',
   });
   const isSignUp = mode === 'signup';
+  const effectiveLoginMethod = loginMethod;
   const pendingEmail = sessionStorage.getItem('goldledger-pending-email') || '';
   const needsEmailVerification =
     sessionStorage.getItem('goldledger-pending-verification') === 'true';
@@ -139,7 +140,7 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     ? ['otp']
     : isSignUp
     ? ['fullName', 'email', 'password', 'confirmPassword']
-    : loginMethod === 'otp'
+    : effectiveLoginMethod === 'otp'
     ? emailOtpRequestedFor ? ['otp'] : ['email']
     : ['email', 'password'];
 
@@ -196,7 +197,8 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
       }
 
       const email = String(formData.get('email')).trim().toLowerCase();
-      if (loginMethod === 'otp') {
+
+      if (!isSignUp && loginMethod === 'otp') {
         if (!emailOtpRequestedFor) {
           const { error } = await authClient.emailOtp.sendVerificationOtp({
             email,
@@ -219,12 +221,6 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
       }
 
       const password = String(formData.get('password'));
-      const adminUser = await loginEnvAdmin(email, password);
-      if (adminUser) {
-        onAuthenticated(adminUser);
-        return;
-      }
-
       const { error } = await authClient.signIn.email({ email, password });
       if (error) throw error;
       onAuthenticated(await loadCurrentUser());
@@ -473,7 +469,7 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                   required
                 />
               </label>
-              {loginMethod === 'otp' ? (
+              {effectiveLoginMethod === 'otp' ? (
                 emailOtpRequestedFor && (
                   <label className="auth-field">
                     <span>Sign-in code</span>
@@ -524,12 +520,12 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                 </div>
               </div>
 
-              <div className={`auth-field-collapse auth-field-collapse--small ${!isSignUp && loginMethod === 'password' ? 'is-open' : ''}`} aria-hidden={isSignUp || loginMethod !== 'password'}>
+              <div className={`auth-field-collapse auth-field-collapse--small ${!isSignUp && effectiveLoginMethod === 'password' ? 'is-open' : ''}`} aria-hidden={isSignUp || effectiveLoginMethod !== 'password'}>
                 <div className="auth-field-collapse-inner auth-field-collapse-inner--end">
                   <button
                     className="auth-text-link auth-forgot-link"
                     type="button"
-                    tabIndex={!isSignUp && loginMethod === 'password' ? 0 : -1}
+                    tabIndex={!isSignUp && effectiveLoginMethod === 'password' ? 0 : -1}
                     onClick={() => setNotice('Password recovery is not configured yet.')}
                   >
                     Forgot password?
@@ -550,15 +546,38 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                   ? 'Please wait...'
                   : isSignUp
                   ? 'Create account'
-                  : loginMethod === 'otp'
+                  : effectiveLoginMethod === 'otp'
                   ? emailOtpRequestedFor ? 'Verify and sign in' : 'Send sign-in code'
+                  : requiresTwoStep ? 'Continue to email code'
                   : 'Sign in'}
               </button>
             </form>
 
-            {!isSignUp && (
+            {!isSignUp && requiresTwoStep && emailOtpRequestedFor && (
               <div className="auth-switch">
-                {loginMethod === 'otp' && emailOtpRequestedFor && (
+                <button
+                  type="button"
+                  className="auth-text-link"
+                  disabled={isSubmitting}
+                  onClick={handleResendSignInOtp}
+                >
+                  Resend sign-in code
+                </button>
+                {' · '}
+                <button
+                  type="button"
+                  className="auth-text-link"
+                  disabled={isSubmitting}
+                  onClick={resetSignInOtp}
+                >
+                  Change email address
+                </button>
+              </div>
+            )}
+
+            {!isSignUp && !requiresTwoStep && (
+              <div className="auth-switch">
+                {effectiveLoginMethod === 'otp' && emailOtpRequestedFor && (
                   <button
                     type="button"
                     className="auth-text-link"
@@ -568,13 +587,13 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                     Resend sign-in code
                   </button>
                 )}
-                {loginMethod === 'otp' && emailOtpRequestedFor && ' · '}
+                {effectiveLoginMethod === 'otp' && emailOtpRequestedFor && ' · '}
                 <button
                   type="button"
                   className="auth-text-link"
                   disabled={isSubmitting}
                   onClick={() => {
-                    if (loginMethod === 'otp') {
+                    if (effectiveLoginMethod === 'otp') {
                       resetSignInOtp();
                       setLoginMethod('password');
                     } else {
@@ -583,7 +602,7 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                     }
                   }}
                 >
-                  {loginMethod === 'otp' ? 'Use your password instead' : 'Sign in with an email code'}
+                  {effectiveLoginMethod === 'otp' ? 'Use your password instead' : 'Sign in with an email code'}
                 </button>
               </div>
             )}

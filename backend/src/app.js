@@ -4,8 +4,8 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import {
-  createAdminSessionToken,
-  verifyAdminSessionToken,
+  createAdminPasswordProofToken,
+  verifyAdminPasswordProofToken,
   verifyManagedAuthToken,
 } from './auth.js';
 
@@ -177,73 +177,36 @@ const provisionManagedAdmin = async (pool, identity, config) => {
   }
 };
 
-const provisionEnvAdmin = async (pool, config) => {
-  const client = await pool.connect();
-  const envAdminSubject = `env-admin:${config.adminEmail}`;
+const adminPasswordProofCookieName = 'goldledger_admin_password_verified';
+const adminPasswordProofCookieOptions = (config) => ({
+  httpOnly: true,
+  secure: config.isProduction,
+  sameSite: config.isProduction ? 'none' : 'lax',
+  path: '/',
+  maxAge: 8 * 60 * 60 * 1000,
+});
 
-  try {
-    await client.query('BEGIN');
-    let result = await client.query(
-      `SELECT user_id, auth_subject, email, full_name
-       FROM users
-       WHERE lower(email) = $1
-       FOR UPDATE`,
-      [config.adminEmail]
-    );
-    let profile = result.rows[0];
-
-    if (!profile) {
-      result = await client.query(
-        `INSERT INTO users (email, full_name, auth_subject)
-         VALUES ($1, 'Administrator', $2)
-         RETURNING user_id, auth_subject, email, full_name`,
-        [config.adminEmail, envAdminSubject]
-      );
-      profile = result.rows[0];
-    } else if (!profile.auth_subject) {
-      profile.auth_subject = envAdminSubject;
-      await client.query(
-        'UPDATE users SET auth_subject = $1 WHERE user_id = $2',
-        [envAdminSubject, profile.user_id]
-      );
-    }
-
-    await client.query(
-      `INSERT INTO workspace_memberships (workspace_id, user_id)
-       VALUES ($1, $2)
-       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
-      [WORKSPACE_ID, profile.user_id]
-    );
-    await client.query(
-      `INSERT INTO user_roles (workspace_id, user_id, role_code)
-       VALUES ($1, $2, 'admin')
-       ON CONFLICT (workspace_id, user_id, role_code) DO NOTHING`,
-      [WORKSPACE_ID, profile.user_id]
-    );
-    await client.query(
-      `INSERT INTO account_approvals (
-         workspace_id, user_id, status_code, reviewed_at
-       ) VALUES ($1, $2, 'approved', now())
-       ON CONFLICT (workspace_id, user_id) DO UPDATE
-       SET status_code = 'approved',
-           reviewed_at = COALESCE(account_approvals.reviewed_at, now())`,
-      [WORKSPACE_ID, profile.user_id]
-    );
-    await client.query('COMMIT');
-
-    return {
-      sub: profile.auth_subject || envAdminSubject,
-      email: profile.email,
-      name: profile.full_name,
-      emailVerified: true,
-    };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+const getAdminPasswordProofCookie = (request) => {
+  const cookies = request.get('cookie') || '';
+  const cookie = cookies
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${adminPasswordProofCookieName}=`));
+  return cookie ? cookie.slice(adminPasswordProofCookieName.length + 1) : '';
 };
+
+const adminPasswordRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Too many admin password attempts. Try again later.',
+    },
+  },
+});
 
 const createUserProfile = async (pool, identity) => {
   const email = identity.email.trim().toLowerCase();
@@ -303,37 +266,6 @@ const createUserProfile = async (pool, identity) => {
   }
 };
 
-const adminCookieName = 'goldledger_admin_session';
-const adminCookieOptions = (config) => ({
-  httpOnly: true,
-  secure: config.isProduction,
-  sameSite: config.isProduction ? 'none' : 'lax',
-  path: '/',
-  maxAge: 8 * 60 * 60 * 1000,
-});
-
-const getAdminSessionCookie = (request) => {
-  const cookies = request.get('cookie') || '';
-  const cookie = cookies
-    .split(';')
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${adminCookieName}=`));
-  return cookie ? cookie.slice(adminCookieName.length + 1) : '';
-};
-
-const adminLoginRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: {
-    error: {
-      code: 'TOO_MANY_REQUESTS',
-      message: 'Too many admin login attempts. Try again later.',
-    },
-  },
-});
-
 export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) => {
   const app = express();
 
@@ -348,27 +280,14 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
   const authenticate = async (request, response, next) => {
     const authorization = request.get('authorization') || '';
     const [scheme, token] = authorization.split(' ');
-    const bearerToken = scheme === 'Bearer' && token ? token : '';
-    const accessTokens = [getAdminSessionCookie(request), bearerToken].filter(Boolean);
-    if (accessTokens.length === 0) {
+    if (scheme !== 'Bearer' || !token) {
       return sendError(response, 401, 'UNAUTHENTICATED', 'Sign in is required.');
     }
 
     let identity;
-    for (const accessToken of accessTokens) {
-      try {
-        identity = await verifyAdminSessionToken(accessToken, config);
-        break;
-      } catch {
-        try {
-          identity = await verifyToken(accessToken, config);
-          break;
-        } catch {
-          continue;
-        }
-      }
-    }
-    if (!identity) {
+    try {
+      identity = await verifyToken(token, config);
+    } catch {
       return sendError(response, 401, 'UNAUTHENTICATED', 'Your session is invalid or has expired. Sign in again.');
     }
 
@@ -385,6 +304,22 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       return sendError(response, 403, 'EMAIL_NOT_VERIFIED', 'Verify your email address before using GoldLedger.');
     }
     identity = { ...identity, email, name };
+
+    if (identity.email === config.adminEmail) {
+      try {
+        await verifyAdminPasswordProofToken(
+          getAdminPasswordProofCookie(request),
+          config
+        );
+      } catch {
+        return sendError(
+          response,
+          403,
+          'ADMIN_PASSWORD_REQUIRED',
+          'Verify the configured admin password before using the email code.'
+        );
+      }
+    }
 
     try {
       let result = await userByAuthSubject(pool, identity.sub);
@@ -452,7 +387,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     }
   });
 
-  app.post('/api/auth/admin/login', adminLoginRateLimit, async (request, response, next) => {
+  app.post('/api/auth/admin/login', adminPasswordRateLimit, async (request, response, next) => {
     const email = typeof request.body?.email === 'string'
       ? request.body.email.trim().toLowerCase()
       : '';
@@ -464,10 +399,10 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       return sendError(response, 400, 'INVALID_CREDENTIALS', 'Enter a valid email and password.');
     }
     if (email !== config.adminEmail) {
-      return sendError(response, 404, 'NOT_ENV_ADMIN', 'Use Neon Auth for this account.');
+      return sendError(response, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
     }
     if (!config.adminPasswordHash || !config.adminPasswordSalt || !config.adminSessionSecret) {
-      return sendError(response, 503, 'ADMIN_AUTH_NOT_CONFIGURED', 'Admin environment authentication is not configured.');
+      return sendError(response, 503, 'ADMIN_AUTH_NOT_CONFIGURED', 'Admin password authentication is not configured.');
     }
 
     const submittedHash = scryptSync(password, config.adminPasswordSalt, config.adminPasswordHash.length);
@@ -476,29 +411,21 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     }
 
     try {
-      const identity = await provisionEnvAdmin(pool, config);
-      const token = await createAdminSessionToken(identity, config);
-      const result = await userByAuthSubject(pool, identity.sub);
-      if (!result.rows[0]) {
-        return sendError(response, 500, 'ADMIN_PROFILE_UNAVAILABLE', 'The admin profile could not be loaded.');
-      }
-
-      response.cookie(adminCookieName, token, adminCookieOptions(config));
-      return response.json({
-        user: publicUser({
-          ...result.rows[0],
-          role: 'admin',
-          status_code: 'approved',
-        }),
-      });
+      const proofToken = await createAdminPasswordProofToken(config);
+      response.cookie(
+        adminPasswordProofCookieName,
+        proofToken,
+        adminPasswordProofCookieOptions(config)
+      );
+      return response.json({ ok: true });
     } catch (error) {
       return next(error);
     }
   });
 
   app.post('/api/auth/admin/logout', (request, response) => {
-    const { maxAge, ...clearOptions } = adminCookieOptions(config);
-    response.clearCookie(adminCookieName, clearOptions);
+    const { maxAge, ...clearOptions } = adminPasswordProofCookieOptions(config);
+    response.clearCookie(adminPasswordProofCookieName, clearOptions);
     return response.status(204).end();
   });
 

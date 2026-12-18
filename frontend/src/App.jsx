@@ -8,7 +8,7 @@ import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
 import Accounts from './pages/Accounts.jsx';
 import { authClient } from './data/auth.js';
-import { loadCurrentUser, logoutEnvAdmin } from './data/api.js';
+import { loadCurrentUser, logoutAdminPasswordProof } from './data/api.js';
 import {
   cacheWorkspaceUser,
   clearCachedWorkspaceUser,
@@ -170,7 +170,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      await logoutEnvAdmin();
+      await logoutAdminPasswordProof();
       const { error } = await authClient.signOut();
       if (error) throw error;
       sessionStorage.removeItem('goldledger-pending-email');

@@ -15,6 +15,9 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_NEON_AUTH_URL': JSON.stringify(
         env.VITE_NEON_AUTH_URL || env.NEON_AUTH_BASE_URL || ''
       ),
+      'import.meta.env.VITE_ADMIN_EMAIL': JSON.stringify(
+        env.VITE_ADMIN_EMAIL || env.ADMIN_EMAIL || ''
+      ),
     },
   };
 });

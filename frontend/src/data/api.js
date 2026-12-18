@@ -43,7 +43,7 @@ export const apiRequest = async (path, options = {}) => {
   return result;
 };
 
-export const loginEnvAdmin = async (email, password) => {
+export const verifyAdminPassword = async (email, password) => {
   const response = await fetch(new URL('/api/auth/admin/login', API_BASE_URL), {
     method: 'POST',
     credentials: 'include',
@@ -52,23 +52,19 @@ export const loginEnvAdmin = async (email, password) => {
   });
   const result = await response.json();
 
-  if (response.status === 404 && result?.error?.code === 'NOT_ENV_ADMIN') {
-    return null;
-  }
   if (!response.ok) {
-    throw new Error(result?.error?.message || 'Admin sign-in failed.');
+    throw new Error(result?.error?.message || 'Admin password verification failed.');
   }
-  return result.user;
 };
 
-export const logoutEnvAdmin = async () => {
+export const logoutAdminPasswordProof = async () => {
   const response = await fetch(new URL('/api/auth/admin/logout', API_BASE_URL), {
     method: 'POST',
     credentials: 'include',
   });
   if (!response.ok) {
     const result = await response.json();
-    throw new Error(result?.error?.message || 'Could not end the admin session.');
+    throw new Error(result?.error?.message || 'Could not clear the admin password verification.');
   }
 };
 
