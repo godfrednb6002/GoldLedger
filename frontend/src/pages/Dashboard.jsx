@@ -7,7 +7,7 @@ import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
 export default function Dashboard({ searchQuery, onSearchChange }) {
   const { settings } = useWorkspaceData();
-  const [weightUnit, setWeightUnit] = useState('lbs');
+  const [weightUnit, setWeightUnit] = useState('g');
 
   useEffect(() => {
     if (settings?.weightUnit) setWeightUnit(settings.weightUnit);

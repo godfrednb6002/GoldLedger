@@ -5,7 +5,7 @@ const DEFAULT_SETTINGS = {
   shopName: 'GoldLedger',
   currency: 'GHS',
   pricePerPound: '1030',
-  weightUnit: 'lbs',
+  weightUnit: 'g',
 };
 
 const CATEGORY_LABELS = {

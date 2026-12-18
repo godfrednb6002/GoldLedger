@@ -12,7 +12,7 @@ export default function Workers() {
   const [selectedWorker, setSelectedWorker] = useState(null);
   const [selectedStatus, setSelectedStatus] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [weightUnit, setWeightUnit] = useState('lbs');
+  const [weightUnit, setWeightUnit] = useState('g');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [nameInput, setNameInput] = useState('');

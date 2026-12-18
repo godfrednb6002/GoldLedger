@@ -2283,6 +2283,8 @@ button {
 .auth-field-collapse-inner--end {
   display: flex;
   justify-content: flex-end;
+  /* prevent the link's negative top margin from being clipped by the collapse wrapper */
+  padding-top: 6px;
 }
 
 @keyframes authFadeSlide {
@@ -2341,7 +2343,9 @@ button {
 
 .auth-forgot-link {
   align-self: flex-end;
-  margin-top: -6px;
+  margin-top: 0;
+  padding-top: 0;
+  line-height: 1.4;
   font-size: 11px;
 }
 

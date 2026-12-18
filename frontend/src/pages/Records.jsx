@@ -42,7 +42,7 @@ export default function Records({ isAdmin }) {
   const { records, workers, settings, createRecord, deleteRecord } = useWorkspaceData();
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [weightUnit, setWeightUnit] = useState('lbs');
+  const [weightUnit, setWeightUnit] = useState('g');
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
   const [selectedType, setSelectedType] = useState(null);
   const [workerName, setWorkerName] = useState('');
