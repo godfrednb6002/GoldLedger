@@ -1,17 +1,124 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { authClient } from '../data/auth.js';
 import { loadCurrentUser } from '../data/api.js';
+
+const PLACEHOLDER_EXAMPLES = {
+  fullName: ['Enter your full name', 'Alex Morgan', 'Jordan Mensah', 'Ama Owusu'],
+  email: ['Enter your email', 'alex.morgan@example.com', 'jordan@company.com', 'you@goldledger.com'],
+  password: ['Enter your password', 'Aurora@2026', 'SafeVault#42', 'GoldPass!19'],
+  confirmPassword: ['Re-enter your password', 'Aurora@2026', 'SafeVault#42', 'GoldPass!19'],
+  otp: ['Enter verification code', '482910', '105736', '839204'],
+};
+
+function useTypewriterPlaceholders(keys, pausedMap) {
+  const [display, setDisplay] = useState({});
+  const stateRef = useRef({});
+  const pausedRef = useRef(pausedMap);
+  pausedRef.current = pausedMap;
+  const keySig = keys.join('|');
+
+  useEffect(() => {
+    const activeKeys = keySig ? keySig.split('|') : [];
+    const nextState = {};
+    for (const key of activeKeys) {
+      nextState[key] = { phraseIndex: 0, charIndex: 0, deleting: false };
+    }
+    stateRef.current = nextState;
+    setDisplay(Object.fromEntries(activeKeys.map((key) => [key, ''])));
+
+    const timers = activeKeys.map((key, fieldOffset) => {
+      let cancelled = false;
+      let timer;
+
+      const tick = () => {
+        if (cancelled) return;
+        const phrases = PLACEHOLDER_EXAMPLES[key] || [''];
+        const state = stateRef.current[key] || { phraseIndex: 0, charIndex: 0, deleting: false };
+        stateRef.current[key] = state;
+
+        if (pausedRef.current[key]) {
+          timer = setTimeout(tick, 250);
+          return;
+        }
+
+        const phrase = phrases[state.phraseIndex % phrases.length];
+        const isPrompt = state.phraseIndex % phrases.length === 0;
+
+        if (!state.deleting) {
+          const next = phrase.slice(0, state.charIndex + 1);
+          setDisplay((prev) => (prev[key] === next ? prev : { ...prev, [key]: next }));
+          state.charIndex += 1;
+          if (state.charIndex >= phrase.length) {
+            state.deleting = true;
+            timer = setTimeout(tick, isPrompt ? 1400 : 1700);
+            return;
+          }
+          timer = setTimeout(tick, 55 + (fieldOffset % 2) * 12);
+          return;
+        }
+
+        const next = phrase.slice(0, Math.max(0, state.charIndex - 1));
+        setDisplay((prev) => (prev[key] === next ? prev : { ...prev, [key]: next }));
+        state.charIndex -= 1;
+        if (state.charIndex <= 0) {
+          state.deleting = false;
+          state.phraseIndex = (state.phraseIndex + 1) % phrases.length;
+          timer = setTimeout(tick, 350);
+          return;
+        }
+        timer = setTimeout(tick, 28);
+      };
+
+      timer = setTimeout(tick, 350 + fieldOffset * 260);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    });
+
+    return () => timers.forEach((cleanup) => cleanup());
+  }, [keySig]);
+
+  return display;
+}
 
 export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [fieldValues, setFieldValues] = useState({
+    fullName: '',
+    email: '',
+    password: '',
+    confirmPassword: '',
+    otp: '',
+  });
   const isSignUp = mode === 'signup';
   const pendingEmail = sessionStorage.getItem('goldledger-pending-email') || '';
   const needsEmailVerification =
     sessionStorage.getItem('goldledger-pending-verification') === 'true';
 
+  const placeholderKeys = needsEmailVerification && mode === 'pending'
+    ? ['otp']
+    : isSignUp
+    ? ['fullName', 'email', 'password', 'confirmPassword']
+    : ['email', 'password'];
+
+  const placeholders = useTypewriterPlaceholders(placeholderKeys, {
+    fullName: fieldValues.fullName.length > 0,
+    email: fieldValues.email.length > 0,
+    password: fieldValues.password.length > 0,
+    confirmPassword: fieldValues.confirmPassword.length > 0,
+    otp: fieldValues.otp.length > 0,
+  });
+
+  const handleFieldChange = (event) => {
+    const { name, value } = event.target;
+    setFieldValues((prev) => (prev[name] === value ? prev : { ...prev, [name]: value }));
+  };
+
   const switchMode = (nextPath) => {
     setNotice('');
+    setFieldValues({ fullName: '', email: '', password: '', confirmPassword: '', otp: '' });
     if (nextPath === '/login') {
       sessionStorage.removeItem('goldledger-pending-email');
       sessionStorage.removeItem('goldledger-pending-verification');
@@ -128,6 +235,9 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                     name="otp"
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    placeholder={placeholders.otp || ' '}
+                    value={fieldValues.otp}
+                    onChange={handleFieldChange}
                     required
                   />
                 </label>
@@ -243,7 +353,9 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                     <input
                       type="text"
                       name="fullName"
-                      placeholder="Your name"
+                      placeholder={placeholders.fullName || ' '}
+                      value={fieldValues.fullName}
+                      onChange={handleFieldChange}
                       autoComplete="name"
                       required={isSignUp}
                       tabIndex={isSignUp ? 0 : -1}
@@ -257,7 +369,9 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                 <input
                   type="email"
                   name="email"
-                  placeholder="you@example.com"
+                  placeholder={placeholders.email || ' '}
+                  value={fieldValues.email}
+                  onChange={handleFieldChange}
                   autoComplete="email"
                   required
                 />
@@ -267,7 +381,9 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                 <input
                   type="password"
                   name="password"
-                  placeholder="At least 8 characters"
+                  placeholder={placeholders.password || ' '}
+                  value={fieldValues.password}
+                  onChange={handleFieldChange}
                   autoComplete={isSignUp ? 'new-password' : 'current-password'}
                   minLength={8}
                   required
@@ -281,7 +397,9 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
                     <input
                       type="password"
                       name="confirmPassword"
-                      placeholder="Re-enter your password"
+                      placeholder={placeholders.confirmPassword || ' '}
+                      value={fieldValues.confirmPassword}
+                      onChange={handleFieldChange}
                       autoComplete="new-password"
                       minLength={8}
                       required={isSignUp}
