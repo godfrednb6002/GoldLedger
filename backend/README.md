@@ -3,13 +3,19 @@
 Express API backed by Neon PostgreSQL. The initial data model separates independent
 facts into lookup and relationship tables (roles, membership, approvals, worker
 status overrides, record weights, prices, and amounts) to avoid storing
-independent multi-valued attributes together.
+independent multi-valued attributes together. Neon Managed Auth handles sign-up,
+email verification, and sessions; this API verifies its JWTs and stores GoldLedger
+roles and approval status in PostgreSQL.
 
 ## Local setup
 
-1. Create a Neon project and copy its pooled or direct PostgreSQL connection string.
-2. Copy `.env.example` to `.env` and set `DATABASE_URL`, a random `JWT_SECRET`
-   of at least 32 characters, and `ADMIN_PASSWORD`. Keep `.env` private.
+1. Link the repository to Neon and run `neon env pull` from the project root.
+   The backend reads the generated root `.env.local`; it uses the pooled
+   `DATABASE_URL` for API traffic and the direct `DATABASE_URL_UNPOOLED` for
+   migrations. The Vite config maps `NEON_AUTH_BASE_URL` to the browser's
+   `VITE_NEON_AUTH_URL`.
+2. Copy `.env.example` to `backend/.env` for local backend settings. Keep `.env`
+   private. The Neon URLs are normally pulled from the root `.env.local`.
 3. Install and initialize the API:
 
    ```powershell
@@ -19,21 +25,21 @@ independent multi-valued attributes together.
    npm run dev
    ```
 
-The configured `ADMIN_EMAIL` (defaults in `.env.example` to `admin@gmail.com`)
-is provisioned as the administrator on server startup. `ADMIN_PASSWORD` sets
-the admin password at startup; it is never hard-coded or accepted from public
-sign-up. New sign-ups receive the member role and remain pending until approved.
+Sign up once from the app with the configured `ADMIN_EMAIL` (defaults to
+`admin@gmail.com`) to create the administrator; verify that email before its
+first API request. Other verified sign-ups receive the member role and remain
+pending until approved. Managed Auth sends verification codes through its
+configured email provider; production should use a dedicated SMTP provider and
+add the production frontend origin as a trusted Neon Auth domain.
 
 Set `FRONTEND_ORIGIN` to the exact Vite origin. The API defaults to port `3000`.
-The browser auth token is held in an HttpOnly cookie; requests from the frontend
-must use `credentials: 'include'`.
+The browser obtains a short-lived JWT from Neon Auth and sends it to the API as
+a bearer token. The API validates the signature against the branch JWKS URL,
+then enforces account approval and admin permissions before accessing data.
 
 ## Initial endpoints
 
 - `GET /api/health`
-- `POST /api/auth/signup`
-- `POST /api/auth/login`
-- `POST /api/auth/logout`
 - `GET /api/auth/me`
 - `GET /api/accounts/pending` (admin)
 - `PATCH /api/accounts/:userId/approval` (admin; `approved` or `rejected`)

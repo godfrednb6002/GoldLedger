@@ -7,7 +7,8 @@ import Workers from './pages/Workers.jsx';
 import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
 import Accounts from './pages/Accounts.jsx';
-import { clearDemoSession, loadDemoSession } from './data/authStore.js';
+import { authClient } from './data/auth.js';
+import { loadCurrentUser } from './data/api.js';
 
 const ROUTES = {
   '/login': 'Sign in | GoldLedger',
@@ -29,9 +30,11 @@ const NAV_PATHS = {
 };
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(loadDemoSession);
+  const [currentUser, setCurrentUser] = useState(null);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [authError, setAuthError] = useState('');
 
   const navigate = (path, replace = false) => {
     if (replace) {
@@ -49,38 +52,105 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const { data, error } = await authClient.getSession();
+        if (error) throw error;
+        if (data?.session) {
+          const user = await loadCurrentUser();
+          if (active) {
+            setCurrentUser(user);
+            sessionStorage.setItem('goldledger-pending-email', user.email);
+            sessionStorage.setItem('goldledger-account-status', user.status);
+          }
+        }
+      } catch (error) {
+        if (active) setAuthError(`Could not restore your session: ${error.message}`);
+      } finally {
+        if (active) setIsLoadingAuth(false);
+      }
+    };
+
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const authPaths = ['/login', '/signup', '/pending-approval'];
     const protectedPaths = ['/dashboard', '/records', '/workers', '/settings', '/accounts'];
 
+    if (isLoadingAuth || authError) return;
     if (!ROUTES[currentPath]) {
       navigate(currentUser ? '/dashboard' : '/login', true);
+      return;
+    }
+    if (currentUser && currentUser.status !== 'approved' && currentPath !== '/pending-approval') {
+      navigate('/pending-approval', true);
       return;
     }
     if (!currentUser && protectedPaths.includes(currentPath)) {
       navigate('/login', true);
       return;
     }
-    if (currentUser && authPaths.includes(currentPath)) {
+    if (currentUser?.status === 'approved' && authPaths.includes(currentPath)) {
       navigate('/dashboard', true);
       return;
     }
-    if (currentPath === '/accounts' && currentUser.role !== 'admin') {
+    if (currentPath === '/accounts' && currentUser?.role !== 'admin') {
       navigate('/dashboard', true);
       return;
     }
 
     document.title = ROUTES[currentPath];
-  }, [currentPath, currentUser]);
+  }, [currentPath, currentUser, isLoadingAuth, authError]);
 
   const handleAuthenticated = (user) => {
     setCurrentUser(user);
-    navigate('/dashboard');
+    sessionStorage.setItem('goldledger-pending-email', user.email);
+    sessionStorage.removeItem('goldledger-pending-verification');
+    sessionStorage.setItem('goldledger-account-status', user.status);
+    navigate(user.status === 'approved' ? '/dashboard' : '/pending-approval');
   };
 
-  if (!currentUser) {
+  const handleLogout = async () => {
+    try {
+      await authClient.signOut();
+      sessionStorage.removeItem('goldledger-pending-email');
+      sessionStorage.removeItem('goldledger-pending-verification');
+      sessionStorage.removeItem('goldledger-account-status');
+      setCurrentUser(null);
+      setAuthError('');
+      navigate('/login');
+    } catch (error) {
+      setAuthError(`Could not sign out: ${error.message}`);
+    }
+  };
+
+  if (isLoadingAuth) {
+    return <main className="auth-page"><p role="status">Checking your account...</p></main>;
+  }
+
+  if (authError) {
+    return (
+      <main className="auth-page">
+        <section className="auth-pending-card">
+          <h1>Account connection failed</h1>
+          <p role="alert">{authError}</p>
+          <button className="auth-submit-btn" type="button" onClick={() => window.location.reload()}>
+            Retry
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (!currentUser || currentUser.status !== 'approved') {
     const authMode = currentPath === '/signup'
       ? 'signup'
-      : currentPath === '/pending-approval'
+      : currentPath === '/pending-approval' || currentUser
       ? 'pending'
       : 'login';
     return (
@@ -88,6 +158,7 @@ export default function App() {
         mode={authMode}
         onNavigate={navigate}
         onAuthenticated={handleAuthenticated}
+        onLogout={handleLogout}
       />
     );
   }
@@ -112,9 +183,7 @@ export default function App() {
         isAdmin={currentUser.role === 'admin'}
         onSelectNav={(navItem) => {
           if (navItem === 'logout') {
-            clearDemoSession();
-            setCurrentUser(null);
-            navigate('/login');
+            void handleLogout();
             return;
           }
           navigate(NAV_PATHS[navItem] || '/dashboard');

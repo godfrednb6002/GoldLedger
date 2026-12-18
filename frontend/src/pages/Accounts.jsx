@@ -1,15 +1,48 @@
-import { useState } from 'react';
-import { approveDemoUser, loadUsers } from '../data/authStore.js';
+import { useEffect, useState } from 'react';
+import { apiRequest } from '../data/api.js';
 
 export default function Accounts() {
-  const [users, setUsers] = useState(loadUsers);
-  const pendingUsers = users.filter(
-    (user) => user.role !== 'admin' && user.status === 'pending'
-  );
+  const [pendingUsers, setPendingUsers] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isApproving, setIsApproving] = useState('');
+  const [error, setError] = useState('');
 
-  const handleApprove = (userId) => {
-    const updatedUsers = approveDemoUser(userId);
-    setUsers(updatedUsers);
+  const refreshPendingUsers = async () => {
+    const result = await apiRequest('/api/accounts/pending');
+    setPendingUsers(result.accounts);
+  };
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/api/accounts/pending')
+      .then((result) => {
+        if (active) setPendingUsers(result.accounts);
+      })
+      .catch((requestError) => {
+        if (active) setError(`Could not load pending accounts: ${requestError.message}`);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleApprove = async (userId) => {
+    setIsApproving(userId);
+    setError('');
+    try {
+      await apiRequest(`/api/accounts/${userId}/approval`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'approved' }),
+      });
+      setPendingUsers((accounts) => accounts.filter((account) => account.id !== userId));
+    } catch (requestError) {
+      setError(`Could not approve this account: ${requestError.message}`);
+    } finally {
+      setIsApproving('');
+    }
   };
 
   return (
@@ -27,10 +60,7 @@ export default function Accounts() {
           </span>
         </div>
 
-        <p className="accounts-demo-warning">
-          Local demo only: accounts are stored in this browser. Approval is not secure
-          against browser-storage changes and is not suitable for real users.
-        </p>
+        {error && <p className="auth-notice" role="alert">{error}</p>}
 
         <div className="orders-table-wrap accounts-table-wrap">
           <table className="orders-table">
@@ -44,32 +74,33 @@ export default function Accounts() {
               </tr>
             </thead>
             <tbody>
-              {users.length === 0 ? (
+              {isLoading ? (
                 <tr>
-                  <td colSpan={5} className="empty-state">No accounts have signed up yet.</td>
+                  <td colSpan={5} className="empty-state">Loading pending accounts...</td>
+                </tr>
+              ) : pendingUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="empty-state">No pending accounts.</td>
                 </tr>
               ) : (
-                users.map((user) => (
+                pendingUsers.map((user) => (
                   <tr key={user.id}>
                     <td>{user.name}</td>
                     <td>{user.email}</td>
-                    <td>{new Date(user.createdAt).toLocaleDateString()}</td>
+                    <td>{new Date(user.requestedAt).toLocaleDateString()}</td>
                     <td>
                       <span className={`status-pill account-status--${user.status}`}>
-                        {user.role === 'admin' ? 'Admin' : user.status}
+                        {user.status}
                       </span>
                     </td>
                     <td>
-                      {user.role !== 'admin' && user.status === 'pending' ? (
-                        <button
-                          className="primary-pill-btn accounts-approve-btn"
-                          onClick={() => handleApprove(user.id)}
-                        >
-                          Approve
-                        </button>
-                      ) : (
-                        <span className="accounts-no-action">—</span>
-                      )}
+                      <button
+                        className="primary-pill-btn accounts-approve-btn"
+                        disabled={isApproving === user.id}
+                        onClick={() => void handleApprove(user.id)}
+                      >
+                        {isApproving === user.id ? 'Approving...' : 'Approve'}
+                      </button>
                     </td>
                   </tr>
                 ))

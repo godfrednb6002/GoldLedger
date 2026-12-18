@@ -1,14 +1,9 @@
-import bcrypt from 'bcryptjs';
-import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
-import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
-import jwt from 'jsonwebtoken';
+import { verifyManagedAuthToken } from './auth.js';
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
-const SESSION_COOKIE = 'goldledger_session';
-const SESSION_TTL_SECONDS = 60 * 60 * 12;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WORKER_STATUSES = new Set(['active', 'on_leave', 'stopped_working', 'not_active']);
@@ -33,17 +28,8 @@ const publicUser = (user) => ({
   email: user.email,
   name: user.full_name,
   role: user.role,
+  status: user.status_code,
 });
-
-const validateCredentials = ({ email, password }) => {
-  if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim())) {
-    return 'Enter a valid email address.';
-  }
-  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
-    return 'Password must be between 8 and 128 characters.';
-  }
-  return null;
-};
 
 const validateAmount = (value) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -64,14 +50,82 @@ const sendCsv = (response, filename, headers, rows) => {
     .send(contents);
 };
 
-export const createApp = (pool, config) => {
+const userByAuthSubject = (pool, subject) => pool.query(
+  `SELECT u.user_id, u.email, u.full_name, aa.status_code,
+    EXISTS (
+      SELECT 1 FROM user_roles ur
+      WHERE ur.workspace_id = wm.workspace_id
+        AND ur.user_id = u.user_id
+        AND ur.role_code = 'admin'
+    ) AS is_admin
+   FROM users u
+   JOIN workspace_memberships wm ON wm.user_id = u.user_id
+   JOIN account_approvals aa
+     ON aa.workspace_id = wm.workspace_id AND aa.user_id = u.user_id
+   WHERE u.auth_subject = $1 AND wm.workspace_id = $2`,
+  [subject, WORKSPACE_ID]
+);
+
+const createUserProfile = async (pool, identity, config) => {
+  const email = identity.email.trim().toLowerCase();
+  const isAdmin = email === config.adminEmail;
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT user_id FROM users WHERE auth_subject = $1',
+      [identity.sub]
+    );
+    if (existing.rowCount) {
+      await client.query('COMMIT');
+      return;
+    }
+
+    const inserted = await client.query(
+      `INSERT INTO users (email, full_name, auth_subject)
+       VALUES ($1, $2, $3)
+       RETURNING user_id`,
+      [email, identity.name.trim(), identity.sub]
+    );
+    const userId = inserted.rows[0].user_id;
+
+    await client.query(
+      'INSERT INTO workspace_memberships (workspace_id, user_id) VALUES ($1, $2)',
+      [WORKSPACE_ID, userId]
+    );
+    await client.query(
+      'INSERT INTO user_roles (workspace_id, user_id, role_code) VALUES ($1, $2, $3)',
+      [WORKSPACE_ID, userId, isAdmin ? 'admin' : 'member']
+    );
+    await client.query(
+      `INSERT INTO account_approvals (
+         workspace_id, user_id, status_code, reviewed_at
+       ) VALUES ($1, $2, $3, CASE WHEN $3 = 'approved' THEN now() END)`,
+      [WORKSPACE_ID, userId, isAdmin ? 'approved' : 'pending']
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (error.code === '23505') {
+      const existing = await pool.query(
+        'SELECT 1 FROM users WHERE auth_subject = $1',
+        [identity.sub]
+      );
+      if (existing.rowCount) return;
+
+      const conflict = new Error('An account with this email already exists.');
+      conflict.code = 'EMAIL_EXISTS';
+      throw conflict;
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) => {
   const app = express();
-  const authRateLimit = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 10,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-  });
 
   app.disable('x-powered-by');
   app.use(helmet());
@@ -80,49 +134,70 @@ export const createApp = (pool, config) => {
     credentials: true,
   }));
   app.use(express.json({ limit: '1mb' }));
-  app.use(cookieParser());
 
   const authenticate = async (request, response, next) => {
-    const token = request.cookies[SESSION_COOKIE];
-    if (!token) return sendError(response, 401, 'UNAUTHENTICATED', 'Sign in is required.');
+    const authorization = request.get('authorization') || '';
+    const [scheme, token] = authorization.split(' ');
+    if (scheme !== 'Bearer' || !token) {
+      return sendError(response, 401, 'UNAUTHENTICATED', 'Sign in is required.');
+    }
 
-    let claims;
+    let identity;
     try {
-      claims = jwt.verify(token, config.jwtSecret);
+      identity = await verifyToken(token, config);
     } catch {
-      return sendError(response, 401, 'UNAUTHENTICATED', 'Your session has expired. Sign in again.');
+      return sendError(response, 401, 'UNAUTHENTICATED', 'Your session is invalid or has expired. Sign in again.');
+    }
+
+    if (
+      typeof identity.sub !== 'string' ||
+      typeof identity.email !== 'string' ||
+      !EMAIL_PATTERN.test(identity.email) ||
+      typeof identity.name !== 'string' ||
+      identity.name.trim().length < 1 ||
+      identity.emailVerified !== true
+    ) {
+      return sendError(response, 403, 'EMAIL_NOT_VERIFIED', 'Verify your email address before using GoldLedger.');
     }
 
     try {
-      const result = await pool.query(
-        `SELECT u.user_id, u.email, u.full_name, aa.status_code,
-          EXISTS (
-            SELECT 1 FROM user_roles ur
-            WHERE ur.workspace_id = wm.workspace_id
-              AND ur.user_id = u.user_id
-              AND ur.role_code = 'admin'
-          ) AS is_admin
-         FROM users u
-         JOIN workspace_memberships wm ON wm.user_id = u.user_id
-         JOIN account_approvals aa
-           ON aa.workspace_id = wm.workspace_id AND aa.user_id = u.user_id
-         WHERE u.user_id = $1 AND wm.workspace_id = $2`,
-        [claims.sub, WORKSPACE_ID]
-      );
+      let result = await userByAuthSubject(pool, identity.sub);
+      if (!result.rows[0]) {
+        await createUserProfile(pool, identity, config);
+        result = await userByAuthSubject(pool, identity.sub);
+      }
       const user = result.rows[0];
-      if (!user || user.status_code !== 'approved') {
-        return sendError(response, 403, 'ACCOUNT_NOT_APPROVED', 'This account is not approved.');
+      if (!user) {
+        return sendError(response, 409, 'EMAIL_EXISTS', 'This email is already linked to another account.');
       }
 
       request.user = {
         ...user,
         role: user.is_admin ? 'admin' : 'member',
+        status_code: user.status_code,
         workspace_id: WORKSPACE_ID,
       };
       return next();
     } catch (error) {
+      if (error.code === 'EMAIL_EXISTS') {
+        return sendError(response, 409, 'EMAIL_EXISTS', error.message);
+      }
       return next(error);
     }
+  };
+
+  const requireApproved = (request, response, next) => {
+    if (request.user.status_code !== 'approved') {
+      return sendError(
+        response,
+        403,
+        request.user.status_code === 'pending' ? 'ACCOUNT_PENDING' : 'ACCOUNT_REJECTED',
+        request.user.status_code === 'pending'
+          ? 'Your account is pending approval. Please contact the administrator.'
+          : 'This account was not approved. Please contact the administrator.'
+      );
+    }
+    return next();
   };
 
   const requireAdmin = (request, response, next) => {
@@ -130,30 +205,6 @@ export const createApp = (pool, config) => {
       return sendError(response, 403, 'FORBIDDEN', 'Administrator access is required.');
     }
     return next();
-  };
-
-  const setSessionCookie = (response, userId) => {
-    const token = jwt.sign(
-      { sub: userId },
-      config.jwtSecret,
-      { expiresIn: SESSION_TTL_SECONDS }
-    );
-    response.cookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: config.isProduction,
-      sameSite: 'lax',
-      maxAge: SESSION_TTL_SECONDS * 1000,
-      path: '/',
-    });
-  };
-
-  const clearSessionCookie = (response) => {
-    response.clearCookie(SESSION_COOKIE, {
-      httpOnly: true,
-      secure: config.isProduction,
-      sameSite: 'lax',
-      path: '/',
-    });
   };
 
   app.get('/api/health', async (request, response, next) => {
@@ -165,112 +216,11 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.post('/api/auth/signup', authRateLimit, async (request, response, next) => {
-    const { name, email, password } = request.body || {};
-    const credentialError = validateCredentials({ email, password });
-    if (credentialError) {
-      return sendError(response, 400, 'INVALID_INPUT', credentialError);
-    }
-    if (email.trim().toLowerCase() === config.adminEmail) {
-      return sendError(response, 409, 'RESERVED_EMAIL', 'This email is reserved for the provisioned administrator.');
-    }
-    if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 120) {
-      return sendError(response, 400, 'INVALID_INPUT', 'Name must be between 1 and 120 characters.');
-    }
-
-    const client = await pool.connect();
-    try {
-      const passwordHash = await bcrypt.hash(password, 12);
-      await client.query('BEGIN');
-      const insertedUser = await client.query(
-        'INSERT INTO users (email, full_name, password_hash) VALUES ($1, $2, $3) RETURNING user_id, email, full_name',
-        [email.trim().toLowerCase(), name.trim(), passwordHash]
-      );
-      const user = insertedUser.rows[0];
-      await client.query(
-        'INSERT INTO workspace_memberships (workspace_id, user_id) VALUES ($1, $2)',
-        [WORKSPACE_ID, user.user_id]
-      );
-      await client.query(
-        "INSERT INTO user_roles (workspace_id, user_id, role_code) VALUES ($1, $2, 'member')",
-        [WORKSPACE_ID, user.user_id]
-      );
-      await client.query(
-        "INSERT INTO account_approvals (workspace_id, user_id, status_code) VALUES ($1, $2, 'pending')",
-        [WORKSPACE_ID, user.user_id]
-      );
-      await client.query('COMMIT');
-      return response.status(201).json({
-        account: { ...publicUser({ ...user, role: 'member' }), status: 'pending' },
-      });
-    } catch (error) {
-      await client.query('ROLLBACK');
-      if (error.code === '23505') {
-        return sendError(response, 409, 'EMAIL_EXISTS', 'An account with this email already exists.');
-      }
-      return next(error);
-    } finally {
-      client.release();
-    }
-  });
-
-  app.post('/api/auth/login', authRateLimit, async (request, response, next) => {
-    const { email, password } = request.body || {};
-    const credentialError = validateCredentials({ email, password });
-    if (credentialError) {
-      return sendError(response, 400, 'INVALID_INPUT', credentialError);
-    }
-
-    try {
-      const result = await pool.query(
-        `SELECT u.user_id, u.email, u.full_name, u.password_hash, aa.status_code,
-          EXISTS (
-            SELECT 1 FROM user_roles ur
-            WHERE ur.workspace_id = wm.workspace_id
-              AND ur.user_id = u.user_id
-              AND ur.role_code = 'admin'
-          ) AS is_admin
-         FROM users u
-         JOIN workspace_memberships wm ON wm.user_id = u.user_id
-         JOIN account_approvals aa
-           ON aa.workspace_id = wm.workspace_id AND aa.user_id = u.user_id
-         WHERE lower(u.email) = lower($1) AND wm.workspace_id = $2`,
-        [email.trim(), WORKSPACE_ID]
-      );
-      const user = result.rows[0];
-      if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-        return sendError(response, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
-      }
-      if (user.status_code !== 'approved') {
-        return sendError(
-          response,
-          403,
-          user.status_code === 'pending' ? 'ACCOUNT_PENDING' : 'ACCOUNT_REJECTED',
-          user.status_code === 'pending'
-            ? 'Your account is pending approval. Please contact the administrator.'
-            : 'This account was not approved. Please contact the administrator.'
-        );
-      }
-
-      setSessionCookie(response, user.user_id);
-      return response.json({
-        user: publicUser({ ...user, role: user.is_admin ? 'admin' : 'member' }),
-      });
-    } catch (error) {
-      return next(error);
-    }
-  });
-
-  app.post('/api/auth/logout', (request, response) => {
-    clearSessionCookie(response);
-    response.status(204).end();
-  });
-
   app.get('/api/auth/me', authenticate, (request, response) => {
     response.json({ user: publicUser(request.user) });
   });
 
-  app.get('/api/accounts/pending', authenticate, requireAdmin, async (request, response, next) => {
+  app.get('/api/accounts/pending', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     try {
       const result = await pool.query(
         `SELECT u.user_id, u.email, u.full_name, aa.requested_at
@@ -294,7 +244,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.patch('/api/accounts/:userId/approval', authenticate, requireAdmin, async (request, response, next) => {
+  app.patch('/api/accounts/:userId/approval', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     const { userId } = request.params;
     const { status } = request.body || {};
     if (!UUID_PATTERN.test(userId) || !['approved', 'rejected'].includes(status)) {
@@ -320,7 +270,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.get('/api/settings', authenticate, async (request, response, next) => {
+  app.get('/api/settings', authenticate, requireApproved, async (request, response, next) => {
     try {
       const result = await pool.query(
         `SELECT w.name AS shop_name, s.currency_code, s.default_weight_unit,
@@ -336,7 +286,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.put('/api/settings', authenticate, requireAdmin, async (request, response, next) => {
+  app.put('/api/settings', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     const {
       shopName,
       currencyCode,
@@ -384,7 +334,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.get('/api/workers', authenticate, async (request, response, next) => {
+  app.get('/api/workers', authenticate, requireApproved, async (request, response, next) => {
     try {
       const result = await pool.query(
         `SELECT w.worker_id, w.name, w.created_at,
@@ -443,7 +393,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.post('/api/workers', authenticate, async (request, response, next) => {
+  app.post('/api/workers', authenticate, requireApproved, async (request, response, next) => {
     const { name } = request.body || {};
     if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 120) {
       return sendError(response, 400, 'INVALID_INPUT', 'Worker name must be between 1 and 120 characters.');
@@ -473,7 +423,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.patch('/api/workers/:workerId/status', authenticate, async (request, response, next) => {
+  app.patch('/api/workers/:workerId/status', authenticate, requireApproved, async (request, response, next) => {
     const { workerId } = request.params;
     const { status } = request.body || {};
     if (!UUID_PATTERN.test(workerId) || !WORKER_STATUSES.has(status)) {
@@ -503,7 +453,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.get('/api/records', authenticate, async (request, response, next) => {
+  app.get('/api/records', authenticate, requireApproved, async (request, response, next) => {
     try {
       const result = await pool.query(
         `SELECT r.record_id, r.category_code, r.happened_at,
@@ -538,7 +488,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.post('/api/records', authenticate, async (request, response, next) => {
+  app.post('/api/records', authenticate, requireApproved, async (request, response, next) => {
     const {
       workerId,
       category,
@@ -627,7 +577,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.get('/api/exports/workers.csv', authenticate, requireAdmin, async (request, response, next) => {
+  app.get('/api/exports/workers.csv', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     try {
       const result = await pool.query(
         `SELECT w.name,
@@ -651,7 +601,7 @@ export const createApp = (pool, config) => {
     }
   });
 
-  app.get('/api/exports/records.csv', authenticate, requireAdmin, async (request, response, next) => {
+  app.get('/api/exports/records.csv', authenticate, requireApproved, requireAdmin, async (request, response, next) => {
     try {
       const result = await pool.query(
         `SELECT r.record_id, w.name AS worker_name, r.category_code, r.happened_at,
@@ -699,55 +649,4 @@ export const createApp = (pool, config) => {
   });
 
   return app;
-};
-
-export const provisionBootstrapAdmin = async (pool, { email, password }) => {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const passwordHash = await bcrypt.hash(password, 12);
-    let userResult = await client.query(
-      'SELECT user_id, email, full_name FROM users WHERE lower(email) = lower($1)',
-      [email]
-    );
-    let admin = userResult.rows[0];
-    if (!admin) {
-      userResult = await client.query(
-        `INSERT INTO users (email, full_name, password_hash)
-         VALUES ($1, $2, $3)
-         RETURNING user_id, email, full_name`,
-        [email, 'GoldLedger Administrator', passwordHash]
-      );
-      admin = userResult.rows[0];
-    } else {
-      await client.query(
-        'UPDATE users SET password_hash = $1 WHERE user_id = $2',
-        [passwordHash, admin.user_id]
-      );
-    }
-
-    await client.query(
-      'INSERT INTO workspace_memberships (workspace_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-      [WORKSPACE_ID, admin.user_id]
-    );
-    await client.query(
-      "INSERT INTO user_roles (workspace_id, user_id, role_code) VALUES ($1, $2, 'admin') ON CONFLICT DO NOTHING",
-      [WORKSPACE_ID, admin.user_id]
-    );
-    await client.query(
-      `INSERT INTO account_approvals (
-         workspace_id, user_id, status_code, reviewed_at
-       ) VALUES ($1, $2, 'approved', now())
-       ON CONFLICT (workspace_id, user_id) DO UPDATE
-         SET status_code = 'approved', reviewed_at = now(), reviewed_by_user_id = NULL`,
-      [WORKSPACE_ID, admin.user_id]
-    );
-    await client.query('COMMIT');
-    console.log(`Bootstrap administrator is ready: ${email}`);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
 };
