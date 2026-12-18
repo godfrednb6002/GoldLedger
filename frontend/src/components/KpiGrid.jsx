@@ -1,3 +1,4 @@
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { KPI_CARDS } from '../data/dashboardData.js';
 import { ArrowUpRightIcon } from './Icons.jsx';
 
@@ -12,16 +13,56 @@ function formatWeight(lbs, unit) {
 }
 
 export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
+  const { records } = useWorkspaceData();
+  const todayKey = new Date().toDateString();
+  const startOfWeek = new Date();
+  startOfWeek.setHours(0, 0, 0, 0);
+  startOfWeek.setDate(startOfWeek.getDate() - ((startOfWeek.getDay() + 6) % 7));
+
+  const todayRecords = records.filter((record) =>
+    new Date(record.happenedAt).toDateString() === todayKey
+  );
+  const weekRecords = records.filter((record) =>
+    new Date(record.happenedAt) >= startOfWeek
+  );
+  const todayWeightLbs = todayRecords.reduce(
+    (total, record) => total + Number(record.weightLbs || 0),
+    0
+  );
+  const weekExpense = weekRecords
+    .filter((record) => record.category === 'payout')
+    .reduce((total, record) => total + Number(record.amountPaid || 0), 0);
+  const todayChops = todayRecords.reduce(
+    (total, record) => total + Number(record.amounts?.chops_given || 0),
+    0
+  );
+  const chopsPaidBack = records.reduce(
+    (total, record) =>
+      total +
+      Number(record.amounts?.chops_repaid || 0) +
+      Number(record.amounts?.chop_paid_back || 0),
+    0
+  );
+
+  const cardValues = {
+    'weekly-expense': `GHS ${weekExpense.toFixed(2)}`,
+    'today-weights': formatWeight(todayWeightLbs, weightUnit),
+    'today-chops': `GHS ${todayChops.toFixed(2)}`,
+    'chops-paid': `GHS ${chopsPaidBack.toFixed(2)}`,
+  };
+  const cardDeltas = {
+    'weekly-expense': `${weekRecords.length} record${weekRecords.length === 1 ? '' : 's'} this week`,
+    'today-weights': `${todayRecords.length} record${todayRecords.length === 1 ? '' : 's'} today`,
+    'today-chops': 'Chops issued today',
+    'chops-paid': 'Total repayments recorded',
+  };
+
   return (
     <section className="kpi-grid" aria-label="Key Performance Indicators">
       {KPI_CARDS.map((card) => {
         const isWeightCard = card.id === 'today-weights';
-        const displayValue = isWeightCard
-          ? formatWeight(1298, weightUnit)
-          : card.value;
-        const displayDelta = isWeightCard
-          ? `+${formatWeight(187, weightUnit)} vs yesterday`
-          : card.delta;
+        const displayValue = cardValues[card.id] ?? card.value;
+        const displayDelta = cardDeltas[card.id] ?? card.delta;
 
         return (
           <article

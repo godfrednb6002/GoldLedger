@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FILTER_TABS, ORDERS } from '../data/dashboardData.js';
+import { FILTER_TABS } from '../data/dashboardData.js';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { SearchIcon } from './Icons.jsx';
 
 const CATEGORY_LABELS = {
@@ -15,18 +16,25 @@ const CATEGORY_CLASSES = {
 };
 
 export default function OrdersPanel({ searchQuery, onSearchChange }) {
+  const { records } = useWorkspaceData();
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchOpen, setSearchOpen] = useState(false);
 
+  const tabs = FILTER_TABS.map((tab) => ({
+    ...tab,
+    count: tab.key === 'all'
+      ? records.length
+      : records.filter((record) => record.category === tab.key).length,
+  }));
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredOrders = ORDERS.filter((order) => {
+  const filteredOrders = records.filter((order) => {
     const matchesCategory = activeFilter === 'all' || order.category === activeFilter;
     const matchesQuery =
       normalizedQuery === '' ||
-      order.id.toLowerCase().includes(normalizedQuery) ||
+      String(order.displayId || order.id).toLowerCase().includes(normalizedQuery) ||
       order.worker.toLowerCase().includes(normalizedQuery);
     return matchesCategory && matchesQuery;
-  });
+  }).slice(0, 12);
 
   return (
     <section className="panel orders-panel" aria-label="Most recent records">
@@ -61,7 +69,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
       </div>
 
       <div className="filter-tabs" role="tablist" aria-label="Record filters">
-        {FILTER_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const isActive = activeFilter === tab.key;
           return (
             <button
@@ -98,7 +106,7 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
             ) : (
               filteredOrders.map((order) => (
                 <tr key={order.id}>
-                  <td>{order.id}</td>
+                  <td>{order.displayId || order.id}</td>
                   <td>{order.worker}</td>
                   <td>{order.dateTime || order.time || '-'}</td>
                   <td>

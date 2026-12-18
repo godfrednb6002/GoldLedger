@@ -1,5 +1,5 @@
-import 'dotenv/config';
-import { createApp, provisionBootstrapAdmin } from './app.js';
+import './load-env.js';
+import { createApp } from './app.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
 
@@ -7,10 +7,6 @@ const pool = createPool(config.databaseUrl);
 
 try {
   await pool.query('SELECT 1 FROM workspace_settings LIMIT 1');
-  await provisionBootstrapAdmin(pool, {
-    email: config.adminEmail,
-    password: config.adminPassword,
-  });
 } catch (error) {
   console.error('Backend startup failed. Run database migrations and check configuration.', error);
   await pool.end();

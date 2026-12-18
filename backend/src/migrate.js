@@ -1,10 +1,10 @@
-import 'dotenv/config';
+import './load-env.js';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPool } from './db.js';
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error('Set DATABASE_URL before running database migrations.');
 }

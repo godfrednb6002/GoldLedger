@@ -7,7 +7,14 @@ import Workers from './pages/Workers.jsx';
 import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
 import Accounts from './pages/Accounts.jsx';
-import { clearDemoSession, loadDemoSession } from './data/authStore.js';
+import { authClient } from './data/auth.js';
+import { loadCurrentUser, logoutAdminPasswordProof } from './data/api.js';
+import {
+  cacheWorkspaceUser,
+  clearCachedWorkspaceUser,
+  loadCachedWorkspaceUser,
+  WorkspaceDataProvider,
+} from './data/WorkspaceDataContext.jsx';
 
 const ROUTES = {
   '/login': 'Sign in | GoldLedger',
@@ -28,10 +35,15 @@ const NAV_PATHS = {
   settings: '/settings',
 };
 
+const isConnectionFailure = (error) =>
+  !navigator.onLine || error instanceof TypeError || error.status >= 500;
+
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(loadDemoSession);
+  const [currentUser, setCurrentUser] = useState(null);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [authError, setAuthError] = useState('');
 
   const navigate = (path, replace = false) => {
     if (replace) {
@@ -49,38 +61,152 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (currentUser?.status === 'approved') return undefined;
+
+    const updateConnectivityTheme = () => {
+      document.documentElement.dataset.connectivity = navigator.onLine ? 'online' : 'offline';
+    };
+    updateConnectivityTheme();
+    window.addEventListener('online', updateConnectivityTheme);
+    window.addEventListener('offline', updateConnectivityTheme);
+    return () => {
+      window.removeEventListener('online', updateConnectivityTheme);
+      window.removeEventListener('offline', updateConnectivityTheme);
+    };
+  }, [currentUser?.status]);
+
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      const cachedUser = await loadCachedWorkspaceUser().catch(() => null);
+      try {
+        const { data, error } = await authClient.getSession();
+        let user = null;
+        if (!error && data?.session) {
+          try {
+            user = await loadCurrentUser();
+          } catch (sessionError) {
+            if (isConnectionFailure(sessionError) && cachedUser) user = cachedUser;
+            else throw sessionError;
+          }
+        } else {
+          try {
+            user = await loadCurrentUser();
+          } catch (sessionError) {
+            if (isConnectionFailure(sessionError) && cachedUser) user = cachedUser;
+            else if (sessionError.status !== 401 || error) throw error || sessionError;
+          }
+        }
+        if (user) {
+          if (active) {
+            await cacheWorkspaceUser(user).catch((cacheError) => {
+              if (!active) return;
+              setAuthError(`Offline sign-in could not be saved: ${cacheError.message}`);
+            });
+            if (!active) return;
+            setCurrentUser(user);
+            sessionStorage.setItem('goldledger-pending-email', user.email);
+            sessionStorage.setItem('goldledger-account-status', user.status);
+          }
+        }
+      } catch (error) {
+        if (active && isConnectionFailure(error) && cachedUser) {
+          setCurrentUser(cachedUser);
+          sessionStorage.setItem('goldledger-pending-email', cachedUser.email);
+          sessionStorage.setItem('goldledger-account-status', cachedUser.status);
+        } else if (active) {
+          setAuthError(`Could not restore your session: ${error.message}`);
+        }
+      } finally {
+        if (active) setIsLoadingAuth(false);
+      }
+    };
+
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const authPaths = ['/login', '/signup', '/pending-approval'];
     const protectedPaths = ['/dashboard', '/records', '/workers', '/settings', '/accounts'];
 
+    if (isLoadingAuth || authError) return;
     if (!ROUTES[currentPath]) {
       navigate(currentUser ? '/dashboard' : '/login', true);
+      return;
+    }
+    if (currentUser && currentUser.status !== 'approved' && currentPath !== '/pending-approval') {
+      navigate('/pending-approval', true);
       return;
     }
     if (!currentUser && protectedPaths.includes(currentPath)) {
       navigate('/login', true);
       return;
     }
-    if (currentUser && authPaths.includes(currentPath)) {
+    if (currentUser?.status === 'approved' && authPaths.includes(currentPath)) {
       navigate('/dashboard', true);
       return;
     }
-    if (currentPath === '/accounts' && currentUser.role !== 'admin') {
+    if (currentPath === '/accounts' && currentUser?.role !== 'admin') {
       navigate('/dashboard', true);
       return;
     }
 
     document.title = ROUTES[currentPath];
-  }, [currentPath, currentUser]);
+  }, [currentPath, currentUser, isLoadingAuth, authError]);
 
   const handleAuthenticated = (user) => {
+    void cacheWorkspaceUser(user).catch((error) => {
+      setAuthError(`Offline sign-in could not be saved: ${error.message}`);
+    });
     setCurrentUser(user);
-    navigate('/dashboard');
+    sessionStorage.setItem('goldledger-pending-email', user.email);
+    sessionStorage.removeItem('goldledger-pending-verification');
+    sessionStorage.setItem('goldledger-account-status', user.status);
+    navigate(user.status === 'approved' ? '/dashboard' : '/pending-approval');
   };
 
-  if (!currentUser) {
+  const handleLogout = async () => {
+    try {
+      await logoutAdminPasswordProof();
+      const { error } = await authClient.signOut();
+      if (error) throw error;
+      sessionStorage.removeItem('goldledger-pending-email');
+      sessionStorage.removeItem('goldledger-pending-verification');
+      sessionStorage.removeItem('goldledger-account-status');
+      await clearCachedWorkspaceUser();
+      setCurrentUser(null);
+      setAuthError('');
+      navigate('/login');
+    } catch (error) {
+      setAuthError(`Could not sign out: ${error.message}`);
+    }
+  };
+
+  if (isLoadingAuth) {
+    return <main className="auth-page"><p role="status">Checking your account...</p></main>;
+  }
+
+  if (authError) {
+    return (
+      <main className="auth-page">
+        <section className="auth-pending-card">
+          <h1>Account connection failed</h1>
+          <p role="alert">{authError}</p>
+          <button className="auth-submit-btn" type="button" onClick={() => window.location.reload()}>
+            Retry
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (!currentUser || currentUser.status !== 'approved') {
     const authMode = currentPath === '/signup'
       ? 'signup'
-      : currentPath === '/pending-approval'
+      : currentPath === '/pending-approval' || currentUser
       ? 'pending'
       : 'login';
     return (
@@ -88,6 +214,7 @@ export default function App() {
         mode={authMode}
         onNavigate={navigate}
         onAuthenticated={handleAuthenticated}
+        onLogout={handleLogout}
       />
     );
   }
@@ -106,35 +233,35 @@ export default function App() {
     : 'Dashboard';
 
   return (
-    <div className="app-shell">
-      <Sidebar
-        activeNav={activeNav}
-        isAdmin={currentUser.role === 'admin'}
-        onSelectNav={(navItem) => {
-          if (navItem === 'logout') {
-            clearDemoSession();
-            setCurrentUser(null);
-            navigate('/login');
-            return;
-          }
-          navigate(NAV_PATHS[navItem] || '/dashboard');
-        }}
-      />
+    <WorkspaceDataProvider user={currentUser} onUserUpdate={setCurrentUser}>
+      <div className="app-shell">
+        <Sidebar
+          activeNav={activeNav}
+          isAdmin={currentUser.role === 'admin'}
+          onSelectNav={(navItem) => {
+            if (navItem === 'logout') {
+              void handleLogout();
+              return;
+            }
+            navigate(NAV_PATHS[navItem] || '/dashboard');
+          }}
+        />
 
-      <div className="main-area">
-        <Topbar title={pageTitle} user={currentUser} />
-        {activeNav === 'accounts' && currentUser.role === 'admin' ? (
-          <Accounts />
-        ) : activeNav === 'records' ? (
-          <Records />
-        ) : activeNav === 'workers' ? (
-          <Workers />
-        ) : activeNav === 'settings' ? (
-          <Settings isAdmin={currentUser.role === 'admin'} />
-        ) : (
-          <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
-        )}
+        <div className="main-area">
+          <Topbar title={pageTitle} user={currentUser} />
+          {activeNav === 'accounts' && currentUser.role === 'admin' ? (
+            <Accounts />
+          ) : activeNav === 'records' ? (
+            <Records isAdmin={currentUser.role === 'admin'} />
+          ) : activeNav === 'workers' ? (
+            <Workers />
+          ) : activeNav === 'settings' ? (
+            <Settings isAdmin={currentUser.role === 'admin'} />
+          ) : (
+            <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+          )}
+        </div>
       </div>
-    </div>
+    </WorkspaceDataProvider>
   );
 }

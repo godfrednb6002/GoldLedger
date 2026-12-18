@@ -1,12 +1,14 @@
-import { useState } from 'react';
-import { ORDERS, TOP_WORKERS } from '../data/dashboardData.js';
+import { useEffect, useState } from 'react';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
 const DEFAULT_SETTINGS = {
   shopName: 'GoldLedger',
   currency: 'GHS',
   pricePerPound: '1030',
-  weightUnit: 'lbs',
+  weightUnit: 'g',
 };
+
+const GRAMS_PER_POUND = 453.592;
 
 const CATEGORY_LABELS = {
   chops: 'Chops given out',
@@ -33,31 +35,92 @@ const downloadCsv = (filename, rows) => {
 };
 
 export default function Settings({ isAdmin }) {
+  const {
+    settings: sharedSettings,
+    records,
+    workers,
+    mutations,
+    user,
+    saveSettings,
+    updateAccountName,
+    connectivity,
+  } = useWorkspaceData();
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [profileName, setProfileName] = useState(user.name);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const settingsQueued = mutations.some(
+    (mutation) => mutation.kind === 'settings.update'
+  );
+  const profileNameQueued = mutations.some(
+    (mutation) => mutation.kind === 'account.name' &&
+      mutation.path === `/api/accounts/${user.id}/name`
+  );
+
+  useEffect(() => {
+    if (!sharedSettings) return;
+    setSettings({
+      shopName: sharedSettings.shopName,
+      currency: sharedSettings.currency,
+      pricePerPound: String(sharedSettings.pricePerPound),
+      weightUnit: sharedSettings.weightUnit,
+    });
+  }, [sharedSettings]);
+
+  useEffect(() => {
+    setProfileName(user.name);
+  }, [user.name]);
 
   const updateField = (key, value) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
     setSaved(false);
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    setSaved(true);
+    setError('');
+    setIsSaving(true);
+    try {
+      await saveSettings(settings);
+      setSaved(true);
+    } catch (saveError) {
+      setError(`Could not save settings: ${saveError.message}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    setError('');
+    setIsSavingProfile(true);
+    try {
+      await updateAccountName(user.id, profileName);
+      setProfileSaved(true);
+    } catch (saveError) {
+      setError(`Could not update your account name: ${saveError.message}`);
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const handleExportRecords = () => {
+    const formatExportWeight = (weightLbs) => settings.weightUnit === 'g'
+      ? Math.round(Number(weightLbs) * GRAMS_PER_POUND * 100) / 100
+      : weightLbs;
     const header = [
       'Record ID',
       "Worker's Name",
-      'Weight (lbs)',
+      `Weight (${settings.weightUnit})`,
       'Category',
       'Amount paid (GHS)',
       'Tips (GHS)',
       'Total (GHS)',
       'Date & Time',
     ];
-    const rows = ORDERS.map((order) => {
+    const rows = records.map((order) => {
       const amountPaid = Number(order.amountPaid ?? 0);
       const tips = order.tips === null || order.tips === undefined
         ? '-'
@@ -65,7 +128,9 @@ export default function Settings({ isAdmin }) {
       return [
         order.id,
         order.worker,
-        order.weightLbs ?? '-',
+        order.weightLbs === null || order.weightLbs === undefined
+          ? '-'
+          : formatExportWeight(order.weightLbs),
         CATEGORY_LABELS[order.category] || order.category,
         amountPaid,
         tips,
@@ -78,14 +143,17 @@ export default function Settings({ isAdmin }) {
   };
 
   const handleExportWorkers = () => {
-    const header = ['Name', 'Total Weight (lbs)', 'Company'];
-    const rows = TOP_WORKERS.map((worker) => [
+    const rows = workers.map((worker) => [
       worker.name,
-      worker.weightLbs,
-      worker.company || '',
+      settings.weightUnit === 'g'
+        ? Math.round(worker.weightLbs * GRAMS_PER_POUND * 100) / 100
+        : worker.weightLbs,
     ]);
 
-    downloadCsv('goldledger-workers.csv', [header, ...rows]);
+    downloadCsv(
+      'goldledger-workers.csv',
+      [['Name', `Total Weight (${settings.weightUnit})`], ...rows]
+    );
   };
 
   return (
@@ -96,6 +164,47 @@ export default function Settings({ isAdmin }) {
         </div>
 
         <form className="settings-form" onSubmit={handleSave}>
+          {error && <p className="auth-notice" role="alert">{error}</p>}
+          <div className="settings-section">
+            <h3 className="settings-section-title">Your account</h3>
+            <label className="modal-field">
+              <span>Your name</span>
+              <input
+                type="text"
+                value={profileName}
+                onChange={(event) => {
+                  setProfileName(event.target.value);
+                  setProfileSaved(false);
+                }}
+                maxLength={120}
+                required
+              />
+            </label>
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="primary-pill-btn"
+                onClick={() => void handleSaveProfile()}
+                disabled={
+                  isSavingProfile ||
+                  !profileName.trim() ||
+                  profileName.trim() === user.name
+                }
+              >
+                {isSavingProfile ? 'Saving...' : 'Save name'}
+              </button>
+              {profileSaved && (
+                <span className="settings-saved">
+                  {connectivity === 'offline'
+                    ? 'Saved offline; will sync when online.'
+                    : profileNameQueued
+                    ? 'Name saved locally; sync pending.'
+                    : 'Name saved.'}
+                </span>
+              )}
+            </div>
+          </div>
+
           <div className="settings-section">
             <h3 className="settings-section-title">General</h3>
 
@@ -105,7 +214,8 @@ export default function Settings({ isAdmin }) {
                 type="text"
                 value={settings.shopName}
                 onChange={(e) => updateField('shopName', e.target.value)}
-                readOnly={!isAdmin}
+                maxLength={120}
+                disabled={!isAdmin}
                 aria-describedby={!isAdmin ? 'shop-name-permission' : undefined}
               />
               {!isAdmin && (
@@ -120,6 +230,7 @@ export default function Settings({ isAdmin }) {
               <select
                 value={settings.currency}
                 onChange={(e) => updateField('currency', e.target.value)}
+                disabled={!isAdmin}
               >
                 <option value="GHS">GHS (Cedi)</option>
                 <option value="USD">USD (Dollar)</option>
@@ -134,6 +245,7 @@ export default function Settings({ isAdmin }) {
                 min="0"
                 value={settings.pricePerPound}
                 onChange={(e) => updateField('pricePerPound', e.target.value)}
+                disabled={!isAdmin}
               />
             </label>
 
@@ -142,6 +254,7 @@ export default function Settings({ isAdmin }) {
               <select
                 value={settings.weightUnit}
                 onChange={(e) => updateField('weightUnit', e.target.value)}
+                disabled={!isAdmin}
               >
                 <option value="lbs">lbs</option>
                 <option value="g">g</option>
@@ -176,14 +289,22 @@ export default function Settings({ isAdmin }) {
             </div>
           )}
 
-          <div className="settings-actions">
-            <button type="submit" className="primary-pill-btn">
-              Save settings
-            </button>
-            {saved && (
-              <span className="settings-saved">Settings saved.</span>
-            )}
-          </div>
+          {isAdmin && (
+            <div className="settings-actions">
+              <button type="submit" className="primary-pill-btn" disabled={isSaving}>
+                {isSaving ? 'Saving...' : 'Save settings'}
+              </button>
+              {saved && (
+                <span className="settings-saved">
+                  {connectivity === 'offline'
+                    ? 'Saved offline; will sync when online.'
+                    : settingsQueued
+                    ? 'Saved locally; sync pending.'
+                    : 'Settings saved.'}
+                </span>
+              )}
+            </div>
+          )}
         </form>
       </section>
     </main>

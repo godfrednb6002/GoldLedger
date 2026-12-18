@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
+import SyncStatusPanel from './SyncStatusPanel.jsx';
 
 const NAV_ITEMS = [
   {
@@ -53,7 +55,10 @@ const NAV_ITEMS = [
 
 export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
   const [expanded, setExpanded] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const hoverTimerRef = useRef(null);
+  const { settings, connectivity, mutations } = useWorkspaceData();
+  const shopName = settings?.shopName || 'GoldLedger';
 
   useEffect(() => {
     return () => {
@@ -88,16 +93,16 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
         <button
           className="brand-logo"
           onClick={() => onSelectNav('overview')}
-          aria-label="GoldLedger Dashboard"
+          aria-label={`${shopName} Dashboard`}
         >
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="14" cy="14" r="13" fill="#E5FF3B" />
+            <circle cx="14" cy="14" r="13" fill="var(--accent)" />
             <circle cx="10" cy="10" r="2" fill="#0D0D0D" />
             <circle cx="17.5" cy="9.5" r="1.5" fill="#0D0D0D" />
             <circle cx="12" cy="17.5" r="1.8" fill="#0D0D0D" />
             <circle cx="18.5" cy="16.5" r="1.2" fill="#0D0D0D" />
           </svg>
-          {expanded && <span className="brand-name">GoldLedger</span>}
+          {expanded && <span className="brand-name">{shopName}</span>}
         </button>
 
         <nav className="nav-group">
@@ -113,6 +118,23 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
               {expanded && <span className="nav-label">{item.label}</span>}
             </button>
           ))}
+          <button
+            className={`nav-btn sync-nav-btn ${syncOpen ? 'active' : ''}`}
+            onClick={() => setSyncOpen((open) => !open)}
+            title="Synchronization status"
+            aria-label="Synchronization status"
+            aria-expanded={syncOpen}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 7v5h-5" />
+              <path d="M4 17v-5h5" />
+              <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12" />
+              <path d="M18.4 15a7 7 0 0 1-11.6 2L4 12" />
+            </svg>
+            <span className={`sync-nav-dot sync-nav-dot--${connectivity}`} aria-hidden="true" />
+            {mutations.length > 0 && <span className="sync-nav-count">{mutations.length}</span>}
+            {expanded && <span className="nav-label">Sync</span>}
+          </button>
         </nav>
       </div>
 
@@ -144,6 +166,7 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
           {expanded && <span className="nav-label">Log out</span>}
         </button>
       </div>
+      {syncOpen && <SyncStatusPanel onClose={() => setSyncOpen(false)} />}
     </aside>
   );
 }
