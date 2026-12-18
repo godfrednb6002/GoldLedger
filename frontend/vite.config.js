@@ -18,6 +18,9 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_ADMIN_EMAIL': JSON.stringify(
         env.VITE_ADMIN_EMAIL || env.ADMIN_EMAIL || ''
       ),
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(
+        env.VITE_API_BASE_URL || 'http://localhost:3000'
+      ),
     },
   };
 });

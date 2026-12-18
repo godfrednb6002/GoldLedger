@@ -94,8 +94,10 @@ export default function App() {
           try {
             user = await loadCurrentUser();
           } catch (sessionError) {
-            if (isConnectionFailure(sessionError) && cachedUser) user = cachedUser;
-            else if (sessionError.status !== 401 || error) throw error || sessionError;
+            if (isConnectionFailure(sessionError)) {
+              if (cachedUser) user = cachedUser;
+              else throw sessionError;
+            } else if (sessionError.status !== 401 || error) throw error || sessionError;
           }
         }
         if (user) {
@@ -115,6 +117,10 @@ export default function App() {
           setCurrentUser(cachedUser);
           sessionStorage.setItem('goldledger-pending-email', cachedUser.email);
           sessionStorage.setItem('goldledger-account-status', cachedUser.status);
+        } else if (active && isConnectionFailure(error)) {
+          // The API is unreachable and there is no offline copy. Let the user
+          // reach the sign-in screen instead of blocking the whole app.
+          setCurrentUser(null);
         } else if (active) {
           setAuthError(`Could not restore your session: ${error.message}`);
         }
