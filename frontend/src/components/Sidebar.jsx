@@ -14,29 +14,6 @@ const NAV_ITEMS = [
     ),
   },
   {
-    key: 'orders',
-    label: 'Orders',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="9" cy="21" r="1" />
-        <circle cx="20" cy="21" r="1" />
-        <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-      </svg>
-    ),
-  },
-  {
-    key: 'vehicles',
-    label: 'Vehicles',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="1" y="3" width="15" height="13" rx="2" />
-        <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-        <circle cx="5.5" cy="18.5" r="2.5" />
-        <circle cx="18.5" cy="18.5" r="2.5" />
-      </svg>
-    ),
-  },
-  {
     key: 'records',
     label: 'Records',
     icon: (
@@ -49,28 +26,32 @@ const NAV_ITEMS = [
     ),
   },
   {
-    key: 'wallet',
-    label: 'Billing',
+    key: 'workers',
+    label: 'Workers',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="5" width="20" height="14" rx="2" />
-        <path d="M16 12h6" />
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
       </svg>
     ),
   },
   {
-    key: 'analytics',
-    label: 'Analytics',
+    key: 'accounts',
+    label: 'Accounts',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 3v18h18" />
-        <path d="M7 14l4-4 4 3 5-6" />
+        <circle cx="9" cy="8" r="4" />
+        <path d="M3 21v-2a6 6 0 0 1 12 0v2" />
+        <path d="M16 11a4 4 0 0 0 0-6" />
+        <path d="M18 15a5 5 0 0 1 3 4v2" />
       </svg>
     ),
   },
 ];
 
-export default function Sidebar({ activeNav, onSelectNav }) {
+export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
   const [expanded, setExpanded] = useState(false);
   const hoverTimerRef = useRef(null);
 
@@ -104,7 +85,11 @@ export default function Sidebar({ activeNav, onSelectNav }) {
       onMouseLeave={handleMouseLeave}
     >
       <div className="sidebar-top">
-        <a href="#" className="brand-logo" aria-label="GoldLedger Home">
+        <button
+          className="brand-logo"
+          onClick={() => onSelectNav('overview')}
+          aria-label="GoldLedger Dashboard"
+        >
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
             <circle cx="14" cy="14" r="13" fill="#E5FF3B" />
             <circle cx="10" cy="10" r="2" fill="#0D0D0D" />
@@ -113,13 +98,13 @@ export default function Sidebar({ activeNav, onSelectNav }) {
             <circle cx="18.5" cy="16.5" r="1.2" fill="#0D0D0D" />
           </svg>
           {expanded && <span className="brand-name">GoldLedger</span>}
-        </a>
+        </button>
 
         <nav className="nav-group">
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.filter((item) => item.key !== 'accounts' || isAdmin).map((item) => (
             <button
               key={item.key}
-              className={`nav-btn ${activeNav === item.key ? 'active' : ''}`}
+              className={`nav-btn nav-btn--${item.key} ${activeNav === item.key ? 'active' : ''}`}
               onClick={() => onSelectNav(item.key)}
               title={item.label}
               aria-label={item.label}
