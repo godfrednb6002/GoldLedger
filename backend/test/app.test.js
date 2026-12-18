@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import { randomBytes, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
+import { createAdminSessionToken } from '../src/auth.js';
 
 const ADMIN_ID = 'e4eaa7a8-4578-4337-87a2-18e9d8b33002';
 const MEMBER_ID = 'e4eaa7a8-4578-4337-87a2-18e9d8b33003';
+const ADMIN_PASSWORD = 'TestAdminPassword!234';
+const ADMIN_SESSION_SECRET = 'test-admin-session-secret-with-more-than-32-bytes';
+const ADMIN_PASSWORD_SALT = randomBytes(16);
+const ADMIN_PASSWORD_HASH = scryptSync(ADMIN_PASSWORD, ADMIN_PASSWORD_SALT, 64);
 const IDENTITIES = {
   'admin-token': {
     sub: ADMIN_ID,
@@ -44,16 +50,26 @@ const verifyToken = async (token) => {
 };
 
 const createTestServer = async (pool) => {
-  const app = createApp(pool, {
+  const config = {
     frontendOrigin: 'http://localhost:5173',
     isProduction: false,
     adminEmail: 'admin@gmail.com',
-  }, verifyToken);
+    adminPasswordSalt: ADMIN_PASSWORD_SALT,
+    adminPasswordHash: ADMIN_PASSWORD_HASH,
+    adminSessionSecret: ADMIN_SESSION_SECRET,
+  };
+  const adminToken = await createAdminSessionToken({
+    sub: ADMIN_ID,
+    email: 'admin@gmail.com',
+    name: 'Admin',
+  }, config);
+  const app = createApp(pool, config, verifyToken);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return {
     server,
     baseUrl: `http://127.0.0.1:${server.address().port}`,
+    adminToken,
   };
 };
 
@@ -110,6 +126,17 @@ const createProvisioningPool = () => {
       if (sql.includes('WHERE u.auth_subject = $1')) {
         return userBySubject(values[0]);
       }
+      if (sql.includes('lower(email) = $1')) {
+        const user = [...profiles.values()].find(
+          (profile) => profile.email.toLowerCase() === values[0]
+        );
+        return { rows: user ? [{
+          user_id: user.user_id,
+          auth_subject: user.auth_subject,
+          email: user.email,
+          full_name: user.full_name,
+        }] : [] };
+      }
       if (sql.includes('SELECT 1 FROM users WHERE auth_subject = $1')) {
         return { rows: profiles.has(values[0]) ? [{ '?column?': 1 }] : [] };
       }
@@ -119,24 +146,50 @@ const createProvisioningPool = () => {
       let currentUser;
       return {
         async query(sql, values) {
+          if (sql.includes('lower(email) = $1')) {
+            const user = [...profiles.values()].find(
+              (profile) => profile.email.toLowerCase() === values[0]
+            );
+            return { rows: user ? [{
+              user_id: user.user_id,
+              auth_subject: user.auth_subject,
+              email: user.email,
+              full_name: user.full_name,
+            }] : [] };
+          }
           if (sql.includes('SELECT user_id FROM users WHERE auth_subject = $1')) {
             return { rows: [], rowCount: 0 };
           }
           if (sql.includes('INSERT INTO users')) {
+            const isEnvAdmin = sql.includes("'Administrator'");
             currentUser = {
               user_id: `managed-user-${nextId++}`,
               email: values[0],
-              full_name: values[1],
-              auth_subject: values[2],
+              full_name: isEnvAdmin ? 'Administrator' : values[1],
+              auth_subject: isEnvAdmin ? values[1] : values[2],
             };
-            profiles.set(values[2], currentUser);
-            return { rows: [{ user_id: currentUser.user_id }], rowCount: 1 };
+            profiles.set(currentUser.auth_subject, currentUser);
+            return { rows: [{
+              user_id: currentUser.user_id,
+              auth_subject: currentUser.auth_subject,
+              email: currentUser.email,
+              full_name: currentUser.full_name,
+            }], rowCount: 1 };
+          }
+          if (sql.includes('UPDATE users SET auth_subject = $1')) {
+            const oldSubject = currentUser.auth_subject;
+            currentUser.auth_subject = values[0];
+            profiles.delete(oldSubject);
+            profiles.set(currentUser.auth_subject, currentUser);
           }
           if (sql.includes('INSERT INTO user_roles')) {
-            currentUser.role_code = values[2];
+            currentUser.role_code = sql.includes("'admin'") ? 'admin' : values[2] || 'member';
           }
           if (sql.includes('INSERT INTO account_approvals')) {
-            currentUser.status_code = values[2];
+            currentUser.status_code = sql.includes("'approved'") ? 'approved' : values[2] || 'pending';
+          }
+          if (sql.includes('UPDATE account_approvals')) {
+            currentUser.status_code = 'approved';
           }
           return { rows: [], rowCount: 1 };
         },
@@ -173,7 +226,7 @@ test('Neon identities require verified email and expose the approval state', asy
   });
 });
 
-test('verified Neon identities are provisioned as pending members or the admin', async (t) => {
+test('verified Neon identities are provisioned as pending members and cannot become admin', async (t) => {
   const { server, baseUrl } = await createTestServer(createProvisioningPool());
   t.after(() => server.close());
 
@@ -192,18 +245,12 @@ test('verified Neon identities are provisioned as pending members or the admin',
   const adminResponse = await fetch(`${baseUrl}/api/auth/me`, {
     headers: { authorization: 'Bearer fresh-admin-token' },
   });
-  assert.equal(adminResponse.status, 200);
-  assert.deepEqual((await adminResponse.json()).user, {
-    id: 'managed-user-2',
-    email: 'admin@gmail.com',
-    name: 'Fresh Admin',
-    role: 'admin',
-    status: 'approved',
-  });
+  assert.equal(adminResponse.status, 403);
+  assert.equal((await adminResponse.json()).error.code, 'ADMIN_ENV_LOGIN_REQUIRED');
 });
 
 test('pending users are gated and account approvals require an administrator', async (t) => {
-  const { server, baseUrl } = await createTestServer(createFakePool());
+  const { server, baseUrl, adminToken } = await createTestServer(createFakePool());
   t.after(() => server.close());
 
   const pendingAccess = await fetch(`${baseUrl}/api/settings`, {
@@ -218,13 +265,65 @@ test('pending users are gated and account approvals require an administrator', a
   assert.equal(memberResponse.status, 403);
 
   const adminResponse = await fetch(`${baseUrl}/api/settings`, {
-    headers: { authorization: 'Bearer admin-token' },
+    headers: { authorization: `Bearer ${adminToken}` },
   });
   assert.equal(adminResponse.status, 200);
 
   const approvalResponse = await fetch(`${baseUrl}/api/accounts/pending`, {
-    headers: { authorization: 'Bearer admin-token' },
+    headers: { authorization: `Bearer ${adminToken}` },
   });
   assert.equal(approvalResponse.status, 200);
   assert.deepEqual(await approvalResponse.json(), { accounts: [] });
+});
+
+test('environment admin login provisions an admin session and rejects incorrect passwords', async (t) => {
+  const { server, baseUrl } = await createTestServer(createProvisioningPool());
+  t.after(() => server.close());
+
+  const failedLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@gmail.com', password: 'wrong-password' }),
+  });
+  assert.equal(failedLogin.status, 401);
+
+  const login = await fetch(`${baseUrl}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'ADMIN@gmail.com', password: ADMIN_PASSWORD }),
+  });
+  assert.equal(login.status, 200);
+  assert.deepEqual((await login.json()).user, {
+    id: 'managed-user-1',
+    email: 'admin@gmail.com',
+    name: 'Administrator',
+    role: 'admin',
+    status: 'approved',
+  });
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly/);
+
+  const restoredSession = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: {
+      cookie: cookie.split(';')[0],
+      authorization: 'Bearer member-token',
+    },
+  });
+  assert.equal(restoredSession.status, 200);
+  assert.equal((await restoredSession.json()).user.role, 'admin');
+
+  const logout = await fetch(`${baseUrl}/api/auth/admin/logout`, {
+    method: 'POST',
+    headers: { cookie: cookie.split(';')[0] },
+  });
+  assert.equal(logout.status, 204);
+  assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
+
+  const nonAdminLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'member@example.com', password: ADMIN_PASSWORD }),
+  });
+  assert.equal(nonAdminLogin.status, 404);
+  assert.equal((await nonAdminLogin.json()).error.code, 'NOT_ENV_ADMIN');
 });

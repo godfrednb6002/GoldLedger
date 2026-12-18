@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { authClient } from '../data/auth.js';
-import { loadCurrentUser } from '../data/api.js';
+import { loadCurrentUser, loginEnvAdmin } from '../data/api.js';
 
 const PLACEHOLDER_EXAMPLES = {
   fullName: ['Enter your full name', 'Alex Morgan', 'Jordan Mensah', 'Ama Owusu'],
@@ -189,10 +189,15 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
         return;
       }
 
-      const { error } = await authClient.signIn.email({
-        email: String(formData.get('email')).trim().toLowerCase(),
-        password: String(formData.get('password')),
-      });
+      const email = String(formData.get('email')).trim().toLowerCase();
+      const password = String(formData.get('password'));
+      const adminUser = await loginEnvAdmin(email, password);
+      if (adminUser) {
+        onAuthenticated(adminUser);
+        return;
+      }
+
+      const { error } = await authClient.signIn.email({ email, password });
       if (error) throw error;
       onAuthenticated(await loadCurrentUser());
     } catch (error) {

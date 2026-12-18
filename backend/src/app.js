@@ -1,7 +1,13 @@
 import cors from 'cors';
+import { scryptSync, timingSafeEqual } from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
-import { verifyManagedAuthToken } from './auth.js';
+import {
+  createAdminSessionToken,
+  verifyAdminSessionToken,
+  verifyManagedAuthToken,
+} from './auth.js';
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -66,9 +72,76 @@ const userByAuthSubject = (pool, subject) => pool.query(
   [subject, WORKSPACE_ID]
 );
 
-const createUserProfile = async (pool, identity, config) => {
+const provisionEnvAdmin = async (pool, config) => {
+  const client = await pool.connect();
+  const envAdminSubject = `env-admin:${config.adminEmail}`;
+
+  try {
+    await client.query('BEGIN');
+    let result = await client.query(
+      `SELECT user_id, auth_subject, email, full_name
+       FROM users
+       WHERE lower(email) = $1
+       FOR UPDATE`,
+      [config.adminEmail]
+    );
+    let profile = result.rows[0];
+
+    if (!profile) {
+      result = await client.query(
+        `INSERT INTO users (email, full_name, auth_subject)
+         VALUES ($1, 'Administrator', $2)
+         RETURNING user_id, auth_subject, email, full_name`,
+        [config.adminEmail, envAdminSubject]
+      );
+      profile = result.rows[0];
+    } else if (!profile.auth_subject) {
+      profile.auth_subject = envAdminSubject;
+      await client.query(
+        'UPDATE users SET auth_subject = $1 WHERE user_id = $2',
+        [envAdminSubject, profile.user_id]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+      [WORKSPACE_ID, profile.user_id]
+    );
+    await client.query(
+      `INSERT INTO user_roles (workspace_id, user_id, role_code)
+       VALUES ($1, $2, 'admin')
+       ON CONFLICT (workspace_id, user_id, role_code) DO NOTHING`,
+      [WORKSPACE_ID, profile.user_id]
+    );
+    await client.query(
+      `INSERT INTO account_approvals (
+         workspace_id, user_id, status_code, reviewed_at
+       ) VALUES ($1, $2, 'approved', now())
+       ON CONFLICT (workspace_id, user_id) DO UPDATE
+       SET status_code = 'approved',
+           reviewed_at = COALESCE(account_approvals.reviewed_at, now())`,
+      [WORKSPACE_ID, profile.user_id]
+    );
+    await client.query('COMMIT');
+
+    return {
+      sub: profile.auth_subject || envAdminSubject,
+      email: profile.email,
+      name: profile.full_name,
+      emailVerified: true,
+    };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+const createUserProfile = async (pool, identity) => {
   const email = identity.email.trim().toLowerCase();
-  const isAdmin = email === config.adminEmail;
   const client = await pool.connect();
 
   try {
@@ -95,14 +168,15 @@ const createUserProfile = async (pool, identity, config) => {
       [WORKSPACE_ID, userId]
     );
     await client.query(
-      'INSERT INTO user_roles (workspace_id, user_id, role_code) VALUES ($1, $2, $3)',
-      [WORKSPACE_ID, userId, isAdmin ? 'admin' : 'member']
+      `INSERT INTO user_roles (workspace_id, user_id, role_code)
+       VALUES ($1, $2, 'member')`,
+      [WORKSPACE_ID, userId]
     );
     await client.query(
       `INSERT INTO account_approvals (
          workspace_id, user_id, status_code, reviewed_at
-       ) VALUES ($1, $2, $3, CASE WHEN $3 = 'approved' THEN now() END)`,
-      [WORKSPACE_ID, userId, isAdmin ? 'approved' : 'pending']
+       ) VALUES ($1, $2, 'pending', NULL)`,
+      [WORKSPACE_ID, userId]
     );
     await client.query('COMMIT');
   } catch (error) {
@@ -124,6 +198,37 @@ const createUserProfile = async (pool, identity, config) => {
   }
 };
 
+const adminCookieName = 'goldledger_admin_session';
+const adminCookieOptions = (config) => ({
+  httpOnly: true,
+  secure: config.isProduction,
+  sameSite: config.isProduction ? 'none' : 'lax',
+  path: '/',
+  maxAge: 8 * 60 * 60 * 1000,
+});
+
+const getAdminSessionCookie = (request) => {
+  const cookies = request.get('cookie') || '';
+  const cookie = cookies
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${adminCookieName}=`));
+  return cookie ? cookie.slice(adminCookieName.length + 1) : '';
+};
+
+const adminLoginRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Too many admin login attempts. Try again later.',
+    },
+  },
+});
+
 export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) => {
   const app = express();
 
@@ -138,14 +243,29 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
   const authenticate = async (request, response, next) => {
     const authorization = request.get('authorization') || '';
     const [scheme, token] = authorization.split(' ');
-    if (scheme !== 'Bearer' || !token) {
+    const bearerToken = scheme === 'Bearer' && token ? token : '';
+    const accessTokens = [getAdminSessionCookie(request), bearerToken].filter(Boolean);
+    if (accessTokens.length === 0) {
       return sendError(response, 401, 'UNAUTHENTICATED', 'Sign in is required.');
     }
 
     let identity;
-    try {
-      identity = await verifyToken(token, config);
-    } catch {
+    let isEnvAdminSession = false;
+    for (const accessToken of accessTokens) {
+      try {
+        identity = await verifyAdminSessionToken(accessToken, config);
+        isEnvAdminSession = true;
+        break;
+      } catch {
+        try {
+          identity = await verifyToken(accessToken, config);
+          break;
+        } catch {
+          continue;
+        }
+      }
+    }
+    if (!identity) {
       return sendError(response, 401, 'UNAUTHENTICATED', 'Your session is invalid or has expired. Sign in again.');
     }
 
@@ -159,11 +279,19 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     ) {
       return sendError(response, 403, 'EMAIL_NOT_VERIFIED', 'Verify your email address before using GoldLedger.');
     }
+    if (identity.email.trim().toLowerCase() === config.adminEmail && !isEnvAdminSession) {
+      return sendError(
+        response,
+        403,
+        'ADMIN_ENV_LOGIN_REQUIRED',
+        'Use the configured admin email and password to sign in.'
+      );
+    }
 
     try {
       let result = await userByAuthSubject(pool, identity.sub);
       if (!result.rows[0]) {
-        await createUserProfile(pool, identity, config);
+        await createUserProfile(pool, identity);
         result = await userByAuthSubject(pool, identity.sub);
       }
       const user = result.rows[0];
@@ -214,6 +342,56 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     } catch (error) {
       next(error);
     }
+  });
+
+  app.post('/api/auth/admin/login', adminLoginRateLimit, async (request, response, next) => {
+    const email = typeof request.body?.email === 'string'
+      ? request.body.email.trim().toLowerCase()
+      : '';
+    const password = typeof request.body?.password === 'string'
+      ? request.body.password
+      : '';
+
+    if (!EMAIL_PATTERN.test(email) || password.length === 0 || password.length > 128) {
+      return sendError(response, 400, 'INVALID_CREDENTIALS', 'Enter a valid email and password.');
+    }
+    if (email !== config.adminEmail) {
+      return sendError(response, 404, 'NOT_ENV_ADMIN', 'Use Neon Auth for this account.');
+    }
+    if (!config.adminPasswordHash || !config.adminPasswordSalt || !config.adminSessionSecret) {
+      return sendError(response, 503, 'ADMIN_AUTH_NOT_CONFIGURED', 'Admin environment authentication is not configured.');
+    }
+
+    const submittedHash = scryptSync(password, config.adminPasswordSalt, config.adminPasswordHash.length);
+    if (!timingSafeEqual(submittedHash, config.adminPasswordHash)) {
+      return sendError(response, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+    }
+
+    try {
+      const identity = await provisionEnvAdmin(pool, config);
+      const token = await createAdminSessionToken(identity, config);
+      const result = await userByAuthSubject(pool, identity.sub);
+      if (!result.rows[0]) {
+        return sendError(response, 500, 'ADMIN_PROFILE_UNAVAILABLE', 'The admin profile could not be loaded.');
+      }
+
+      response.cookie(adminCookieName, token, adminCookieOptions(config));
+      return response.json({
+        user: publicUser({
+          ...result.rows[0],
+          role: 'admin',
+          status_code: 'approved',
+        }),
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.post('/api/auth/admin/logout', (request, response) => {
+    const { maxAge, ...clearOptions } = adminCookieOptions(config);
+    response.clearCookie(adminCookieName, clearOptions);
+    return response.status(204).end();
   });
 
   app.get('/api/auth/me', authenticate, (request, response) => {

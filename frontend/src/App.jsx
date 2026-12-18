@@ -8,7 +8,7 @@ import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
 import Accounts from './pages/Accounts.jsx';
 import { authClient } from './data/auth.js';
-import { loadCurrentUser } from './data/api.js';
+import { loadCurrentUser, logoutEnvAdmin } from './data/api.js';
 
 const ROUTES = {
   '/login': 'Sign in | GoldLedger',
@@ -56,9 +56,17 @@ export default function App() {
     const restoreSession = async () => {
       try {
         const { data, error } = await authClient.getSession();
-        if (error) throw error;
-        if (data?.session) {
-          const user = await loadCurrentUser();
+        let user = null;
+        if (!error && data?.session) {
+          user = await loadCurrentUser();
+        } else {
+          try {
+            user = await loadCurrentUser();
+          } catch (sessionError) {
+            if (sessionError.status !== 401 || error) throw error || sessionError;
+          }
+        }
+        if (user) {
           if (active) {
             setCurrentUser(user);
             sessionStorage.setItem('goldledger-pending-email', user.email);
@@ -117,7 +125,9 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      await authClient.signOut();
+      await logoutEnvAdmin();
+      const { error } = await authClient.signOut();
+      if (error) throw error;
       sessionStorage.removeItem('goldledger-pending-email');
       sessionStorage.removeItem('goldledger-pending-verification');
       sessionStorage.removeItem('goldledger-account-status');

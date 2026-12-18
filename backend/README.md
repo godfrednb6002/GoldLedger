@@ -25,12 +25,23 @@ roles and approval status in PostgreSQL.
    npm run dev
    ```
 
-Sign up once from the app with the configured `ADMIN_EMAIL` (defaults to
-`admin@gmail.com`) to create the administrator; verify that email before its
-first API request. Other verified sign-ups receive the member role and remain
-pending until approved. Managed Auth sends verification codes through its
-configured email provider; production should use a dedicated SMTP provider and
-add the production frontend origin as a trusted Neon Auth domain.
+Set `ADMIN_EMAIL` (defaults to `admin@gmail.com`), `ADMIN_PASSWORD`, and
+`ADMIN_SESSION_SECRET` in the ignored `backend/.env` file for the environment-
+authenticated administrator. Generate the session secret with:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+The admin password is read only by Express and must not be added to Vite
+variables or committed. The backend provisions the administrator profile on the
+first successful admin login. Admin login does not require email OTP.
+
+Other accounts continue to use Neon Managed Auth: verified sign-ups receive the
+member role and remain pending until approved. Neon Auth sends verification
+codes through its configured email provider; production should use a dedicated
+SMTP provider and add the production frontend origin as a trusted Neon Auth
+domain.
 
 Set `FRONTEND_ORIGIN` to the exact Vite origin. The API defaults to port `3000`.
 The browser obtains a short-lived JWT from Neon Auth and sends it to the API as
