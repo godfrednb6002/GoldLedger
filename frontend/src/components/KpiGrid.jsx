@@ -17,11 +17,9 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
       {KPI_CARDS.map((card) => {
         const isWeightCard = card.id === 'today-weights';
         const displayValue = isWeightCard
-          ? formatWeight(1298, weightUnit)
+          ? formatWeight(0, weightUnit)
           : card.value;
-        const displayDelta = isWeightCard
-          ? `+${formatWeight(187, weightUnit)} vs yesterday`
-          : card.delta;
+        const displayDelta = card.delta;
 
         return (
           <article

@@ -11,7 +11,9 @@ export default function TopCustomers({ weightUnit }) {
       </div>
 
       <div className="customers-grid">
-        {TOP_WORKERS.map((worker) => {
+        {TOP_WORKERS.length === 0 ? (
+          <p className="empty-state">No workers added yet.</p>
+        ) : TOP_WORKERS.map((worker) => {
           const weightValue =
             weightUnit === 'g'
               ? Math.round(worker.weightLbs * GRAMS_PER_POUND).toLocaleString()

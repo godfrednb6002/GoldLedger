@@ -18,6 +18,17 @@ export default function ActivityChart() {
     setTooltipVisible(true);
   };
 
+  if (ACTIVITY_BARS.length === 0) {
+    return (
+      <section className="panel activity-panel" aria-label="Activity">
+        <div className="panel-header">
+          <h2 className="panel-title">Activity</h2>
+        </div>
+        <p className="empty-state">No activity recorded yet.</p>
+      </section>
+    );
+  }
+
   return (
     <section className="panel activity-panel" aria-label="Activity">
       <div className="panel-header">

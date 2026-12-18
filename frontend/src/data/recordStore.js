@@ -1,15 +1,21 @@
-import { ORDERS } from './dashboardData.js';
-
 const RECORDS_STORAGE_KEY = 'goldledger-records';
+const WORKER_STATUS_STORAGE_KEY = 'goldledger-worker-statuses';
+const WORKERS_STORAGE_KEY = 'goldledger-workers';
+const DEMO_DATA_RESET_KEY = 'goldledger-demo-data-reset-v1';
+
+export const clearPreviousDemoData = () => {
+  if (localStorage.getItem(DEMO_DATA_RESET_KEY) === 'complete') return;
+
+  localStorage.removeItem(RECORDS_STORAGE_KEY);
+  localStorage.removeItem(WORKERS_STORAGE_KEY);
+  localStorage.removeItem(WORKER_STATUS_STORAGE_KEY);
+  localStorage.setItem(DEMO_DATA_RESET_KEY, 'complete');
+};
 
 export const loadRecords = () => {
+  clearPreviousDemoData();
   const savedRecords = localStorage.getItem(RECORDS_STORAGE_KEY);
-  if (savedRecords === null) {
-    return ORDERS.map((item) => ({
-      ...item,
-      weightLbs: typeof item.weightLbs === 'number' ? item.weightLbs : null,
-    }));
-  }
+  if (savedRecords === null) return [];
 
   const records = JSON.parse(savedRecords);
   if (!Array.isArray(records)) {

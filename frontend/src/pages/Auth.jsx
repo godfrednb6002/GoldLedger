@@ -5,78 +5,114 @@ import { loadCurrentUser } from '../data/api.js';
 const PLACEHOLDER_EXAMPLES = {
   fullName: ['Enter your full name', 'Alex Morgan', 'Jordan Mensah', 'Ama Owusu'],
   email: ['Enter your email', 'alex.morgan@example.com', 'jordan@company.com', 'you@goldledger.com'],
-  password: ['Enter your password', 'Aurora@2026', 'SafeVault#42', 'GoldPass!19'],
-  confirmPassword: ['Re-enter your password', 'Aurora@2026', 'SafeVault#42', 'GoldPass!19'],
+  password: ['Enter your password'],
+  confirmPassword: ['Confirm your password'],
   otp: ['Enter verification code', '482910', '105736', '839204'],
 };
 
 function useTypewriterPlaceholders(keys, pausedMap) {
   const [display, setDisplay] = useState({});
-  const stateRef = useRef({});
   const pausedRef = useRef(pausedMap);
   pausedRef.current = pausedMap;
   const keySig = keys.join('|');
 
   useEffect(() => {
     const activeKeys = keySig ? keySig.split('|') : [];
-    const nextState = {};
-    for (const key of activeKeys) {
-      nextState[key] = { phraseIndex: 0, charIndex: 0, deleting: false };
-    }
-    stateRef.current = nextState;
     setDisplay(Object.fromEntries(activeKeys.map((key) => [key, ''])));
+    if (activeKeys.length === 0) return;
 
-    const timers = activeKeys.map((key, fieldOffset) => {
-      let cancelled = false;
-      let timer;
+    let cancelled = false;
+    let timer;
+    let phraseIndex = 0;
+    let phase = 'typing'; // typing | hold | deleting | gap
+    let phaseStartedAt = performance.now();
 
-      const tick = () => {
-        if (cancelled) return;
-        const phrases = PLACEHOLDER_EXAMPLES[key] || [''];
-        const state = stateRef.current[key] || { phraseIndex: 0, charIndex: 0, deleting: false };
-        stateRef.current[key] = state;
+    const typeMs = 1100;
+    const deleteMs = 550;
+    const gapMs = 350;
+    const holdMs = () => (phraseIndex % 4 === 0 ? 1400 : 1700);
 
-        if (pausedRef.current[key]) {
-          timer = setTimeout(tick, 250);
-          return;
-        }
+    const currentPhrase = (key) => {
+      const phrases = PLACEHOLDER_EXAMPLES[key] || [''];
+      return phrases[phraseIndex % phrases.length];
+    };
 
-        const phrase = phrases[state.phraseIndex % phrases.length];
-        const isPrompt = state.phraseIndex % phrases.length === 0;
-
-        if (!state.deleting) {
-          const next = phrase.slice(0, state.charIndex + 1);
-          setDisplay((prev) => (prev[key] === next ? prev : { ...prev, [key]: next }));
-          state.charIndex += 1;
-          if (state.charIndex >= phrase.length) {
-            state.deleting = true;
-            timer = setTimeout(tick, isPrompt ? 1400 : 1700);
-            return;
+    const render = (progress) => {
+      setDisplay((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const key of activeKeys) {
+          if (pausedRef.current[key]) {
+            if (next[key] !== '') {
+              next[key] = '';
+              changed = true;
+            }
+            continue;
           }
-          timer = setTimeout(tick, 55 + (fieldOffset % 2) * 12);
-          return;
+          const phrase = currentPhrase(key);
+          const count = Math.round(progress * phrase.length);
+          const value = phrase.slice(0, count);
+          if (next[key] !== value) {
+            next[key] = value;
+            changed = true;
+          }
         }
+        return changed ? next : prev;
+      });
+    };
 
-        const next = phrase.slice(0, Math.max(0, state.charIndex - 1));
-        setDisplay((prev) => (prev[key] === next ? prev : { ...prev, [key]: next }));
-        state.charIndex -= 1;
-        if (state.charIndex <= 0) {
-          state.deleting = false;
-          state.phraseIndex = (state.phraseIndex + 1) % phrases.length;
-          timer = setTimeout(tick, 350);
-          return;
+    const tick = () => {
+      if (cancelled) return;
+      const now = performance.now();
+      const elapsed = now - phaseStartedAt;
+
+      if (phase === 'typing') {
+        const p = Math.min(1, elapsed / typeMs);
+        render(p);
+        if (p >= 1) {
+          phase = 'hold';
+          phaseStartedAt = now;
         }
-        timer = setTimeout(tick, 28);
-      };
+        timer = setTimeout(tick, 32);
+        return;
+      }
 
-      timer = setTimeout(tick, 350 + fieldOffset * 260);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-      };
-    });
+      if (phase === 'hold') {
+        render(1);
+        if (elapsed >= holdMs()) {
+          phase = 'deleting';
+          phaseStartedAt = now;
+        }
+        timer = setTimeout(tick, 32);
+        return;
+      }
 
-    return () => timers.forEach((cleanup) => cleanup());
+      if (phase === 'deleting') {
+        const p = Math.max(0, 1 - elapsed / deleteMs);
+        render(p);
+        if (p <= 0) {
+          phase = 'gap';
+          phaseStartedAt = now;
+        }
+        timer = setTimeout(tick, 32);
+        return;
+      }
+
+      // gap
+      render(0);
+      if (elapsed >= gapMs) {
+        phraseIndex = (phraseIndex + 1) % 4;
+        phase = 'typing';
+        phaseStartedAt = now;
+      }
+      timer = setTimeout(tick, 32);
+    };
+
+    timer = setTimeout(tick, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [keySig]);
 
   return display;
@@ -140,22 +176,24 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     try {
       if (isSignUp) {
         const email = String(formData.get('email')).trim().toLowerCase();
-        await authClient.signUp.email({
+        const { error } = await authClient.signUp.email({
           name: String(formData.get('fullName')).trim(),
           email,
           password: String(formData.get('password')),
           callbackURL: `${window.location.origin}/pending-approval`,
         });
+        if (error) throw error;
         sessionStorage.setItem('goldledger-pending-email', email);
         sessionStorage.setItem('goldledger-pending-verification', 'true');
         onNavigate('/pending-approval');
         return;
       }
 
-      await authClient.signIn.email({
+      const { error } = await authClient.signIn.email({
         email: String(formData.get('email')).trim().toLowerCase(),
         password: String(formData.get('password')),
       });
+      if (error) throw error;
       onAuthenticated(await loadCurrentUser());
     } catch (error) {
       setNotice(`Could not complete the request: ${error.message}`);
@@ -170,10 +208,11 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     setIsSubmitting(true);
     setNotice('');
     try {
-      await authClient.emailOtp.verifyEmail({
+      const { error } = await authClient.emailOtp.verifyEmail({
         email: pendingEmail,
         otp: String(formData.get('otp')).trim(),
       });
+      if (error) throw error;
       sessionStorage.removeItem('goldledger-pending-verification');
       const user = await loadCurrentUser();
       sessionStorage.removeItem('goldledger-pending-email');
@@ -189,10 +228,11 @@ export default function Auth({ mode, onNavigate, onAuthenticated, onLogout }) {
     setIsSubmitting(true);
     setNotice('');
     try {
-      await authClient.emailOtp.sendVerificationOtp({
+      const { error } = await authClient.emailOtp.sendVerificationOtp({
         email: pendingEmail,
         type: 'email-verification',
       });
+      if (error) throw error;
       setNotice('A new verification code was sent to your email.');
     } catch (error) {
       setNotice(`Could not send a new code: ${error.message}`);

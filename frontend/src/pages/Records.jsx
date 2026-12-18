@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FILTER_TABS } from '../data/dashboardData.js';
 import { loadRecords, saveRecords } from '../data/recordStore.js';
+import { loadWorkers } from '../data/workerStore.js';
 import { fetchGoldPricePerPound } from '../data/goldPrice.js';
 import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
@@ -31,23 +32,6 @@ const RECORD_TYPES = [
   { key: 'chops-paid', label: 'Chops paid back' },
 ];
 
-const WORKER_DIRECTORY = [
-  'Issac Bowman',
-  'Adem Barnes',
-  'Kwame Mensah',
-  'Ama Boateng',
-  'Kofi Owusu',
-  'Abena Adjei',
-  'Yaw Appiah',
-  'Efua Darko',
-  'Kojo Baffour',
-  'Akosua Frimpong',
-  'Nana Asante',
-  'Esi Tetteh',
-  'Fiifi Quansah',
-  'Maame Serwaa',
-];
-
 const parseGhsAmount = (value) => {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value !== 'string') return 0;
@@ -57,6 +41,7 @@ const parseGhsAmount = (value) => {
 
 export default function Records() {
   const [records, setRecords] = useState(loadRecords);
+  const [workers] = useState(loadWorkers);
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [weightUnit, setWeightUnit] = useState('lbs');
@@ -89,15 +74,12 @@ export default function Records() {
       ? workerSearch.trim().toLowerCase()
       : workerName.trim().toLowerCase();
 
-  const matchingWorkers = WORKER_DIRECTORY.filter((name) =>
-    name.toLowerCase().includes(activeWorkerQuery)
-  );
-
+  const matchingWorkers = workers
+    .map((worker) => worker.name)
+    .filter((name) => name.toLowerCase().includes(activeWorkerQuery));
   const workerNotFound =
     workerName.trim().length > 0 &&
-    !WORKER_DIRECTORY.some((name) =>
-      name.toLowerCase().includes(workerName.trim().toLowerCase())
-    );
+    !matchingWorkers.some((name) => name.toLowerCase() === workerName.trim().toLowerCase());
 
   const formatWeight = (lbs) => {
     if (typeof lbs !== 'number' || !Number.isFinite(lbs)) return '-';
@@ -162,9 +144,7 @@ export default function Records() {
   };
 
   const trimmedWorkerName = workerName.trim();
-  const selectedWorkerName =
-    trimmedWorkerName &&
-    WORKER_DIRECTORY.find((name) => name.toLowerCase() === trimmedWorkerName.toLowerCase());
+  const selectedWorkerName = trimmedWorkerName || null;
 
   const chopOwedBefore = selectedWorkerName
     ? Math.max(
@@ -460,7 +440,7 @@ export default function Records() {
 
                 {workerNotFound && (
                   <span className="worker-not-found-hint">
-                    Worker not found in directory
+                    Worker not in your saved workers
                   </span>
                 )}
 
@@ -484,7 +464,7 @@ export default function Records() {
 
                     <div className="worker-picker-list">
                       {matchingWorkers.length === 0 ? (
-                        <div className="worker-picker-empty">No matching workers</div>
+                        <div className="worker-picker-empty">No workers yet. Enter a name manually.</div>
                       ) : (
                         matchingWorkers.map((name) => {
                           const initials = name

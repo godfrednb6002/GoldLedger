@@ -1,41 +1,12 @@
 import { useEffect, useState } from 'react';
-import { TOP_WORKERS } from '../data/dashboardData.js';
 import { getLatestRecordDate, hasRecentActivity, loadRecords } from '../data/recordStore.js';
+import { loadWorkers, saveWorkers } from '../data/workerStore.js';
 import { SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 const INACTIVITY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 const STATUS_OPTIONS = ['Active', 'On Leave', 'Stopped Working', 'Not Active'];
 const STATUS_STORAGE_KEY = 'goldledger-worker-statuses';
-
-const INITIAL_WORKERS = [
-  ...TOP_WORKERS.map((w, idx) => ({
-    ...w,
-    chopOwned: 420 - idx * 65,
-    recordsCount: 24 - idx * 3,
-    status: 'Active',
-  })),
-  {
-    id: 'ama-boateng',
-    initials: 'AB',
-    avatarClass: 'avatar-adem',
-    name: 'Ama Boateng',
-    weightLbs: 148,
-    chopOwned: 215,
-    recordsCount: 15,
-    status: 'Active',
-  },
-  {
-    id: 'kofi-owusu',
-    initials: 'KO',
-    avatarClass: 'avatar-issac',
-    name: 'Kofi Owusu',
-    weightLbs: 132,
-    chopOwned: 180,
-    recordsCount: 12,
-    status: 'On Leave',
-  },
-];
 
 const loadWorkerStatuses = () => {
   const savedStatuses = localStorage.getItem(STATUS_STORAGE_KEY);
@@ -52,7 +23,7 @@ const loadWorkerStatuses = () => {
 };
 
 export default function Workers() {
-  const [workers, setWorkers] = useState(INITIAL_WORKERS);
+  const [workers, setWorkers] = useState(loadWorkers);
   const [records] = useState(loadRecords);
   const [workerStatuses, setWorkerStatuses] = useState(loadWorkerStatuses);
   const [statusCheckTime, setStatusCheckTime] = useState(() => new Date());
@@ -67,6 +38,10 @@ export default function Workers() {
   const [chopInput, setChopInput] = useState('');
   const [csvFileName, setCsvFileName] = useState('');
   const [csvError, setCsvError] = useState('');
+
+  useEffect(() => {
+    saveWorkers(workers);
+  }, [workers]);
 
   useEffect(() => {
     const now = statusCheckTime.getTime();
