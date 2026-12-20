@@ -6,6 +6,7 @@ import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 const DEFAULT_PRICE_PER_POUND = 1030;
+const RECORDS_PER_PAGE = 10;
 
 const CATEGORY_LABELS = {
   chops: 'Chops given out',
@@ -79,6 +80,7 @@ export default function Records({ isAdmin }) {
   const [pricePerGramInput, setPricePerGramInput] = useState(String(DEFAULT_PRICE_PER_POUND));
   const [livePriceStatus, setLivePriceStatus] = useState('idle'); // idle | loading | ready | error
   const [showTotal, setShowTotal] = useState(true);
+  const [page, setPage] = useState(1);
   const [expandedDays, setExpandedDays] = useState(() => ({
     [getDayKey(new Date())]: true,
   }));
@@ -108,7 +110,29 @@ export default function Records({ isAdmin }) {
     return matchesCategory && matchesQuery;
   });
 
-  const recordsByDay = filteredRecords.reduce((groups, record) => {
+  const sortedRecords = [...filteredRecords].sort((a, b) => {
+    const aDate = getRecordDate(a);
+    const bDate = getRecordDate(b);
+    if (!aDate && !bDate) return 0;
+    if (!aDate) return 1;
+    if (!bDate) return -1;
+    return bDate.getTime() - aDate.getTime();
+  });
+  const totalPages = Math.max(1, Math.ceil(sortedRecords.length / RECORDS_PER_PAGE));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * RECORDS_PER_PAGE;
+  const endIndex = Math.min(startIndex + RECORDS_PER_PAGE, sortedRecords.length);
+  const pageRecords = sortedRecords.slice(startIndex, endIndex);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeFilter, searchQuery]);
+
+  useEffect(() => {
+    setPage((prev) => Math.min(prev, totalPages));
+  }, [totalPages]);
+
+  const recordsByDay = pageRecords.reduce((groups, record) => {
     const date = getRecordDate(record);
     const key = date ? getDayKey(date) : 'unknown';
     if (!groups[key]) groups[key] = [];
@@ -119,14 +143,6 @@ export default function Records({ isAdmin }) {
     if (a === 'unknown') return 1;
     if (b === 'unknown') return -1;
     return b.localeCompare(a);
-  });
-  sortedDayKeys.forEach((key) => {
-    recordsByDay[key].sort((a, b) => {
-      const aDate = getRecordDate(a);
-      const bDate = getRecordDate(b);
-      if (!aDate || !bDate) return 0;
-      return bDate.getTime() - aDate.getTime();
-    });
   });
   const toggleDay = (key) =>
     setExpandedDays((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -507,6 +523,35 @@ export default function Records({ isAdmin }) {
             </tbody>
           </table>
         </div>
+
+        {sortedRecords.length > 0 && (
+          <div className="records-pagination">
+            <span className="records-pagination-info">
+              Showing {startIndex + 1}-{endIndex} of {sortedRecords.length}
+            </span>
+            <div className="records-pagination-actions">
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                disabled={currentPage === 1}
+              >
+                Prev
+              </button>
+              <span className="records-pagination-page">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                disabled={currentPage === totalPages}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {selectedType && (
