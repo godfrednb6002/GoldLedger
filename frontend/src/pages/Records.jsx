@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { FILTER_TABS } from '../data/dashboardData.js';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { fetchGoldPricePerPound } from '../data/goldPrice.js';
@@ -42,6 +42,24 @@ const parseGhsAmount = (value) => {
   return Number.isFinite(numeric) ? numeric : 0;
 };
 
+const getRecordDate = (record) => {
+  const source = record.happenedAt || record.dateTime || record.time;
+  const date = source ? new Date(source) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+const getDayKey = (date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const getDayLabel = (key) => {
+  const todayKey = getDayKey(new Date());
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (key === todayKey) return `Today (${key})`;
+  if (key === getDayKey(yesterday)) return `Yesterday (${key})`;
+  return key;
+};
+
 export default function Records({ isAdmin }) {
   const { records, workers, settings, createRecord, deleteRecord } = useWorkspaceData();
   const [activeFilter, setActiveFilter] = useState('all');
@@ -61,6 +79,9 @@ export default function Records({ isAdmin }) {
   const [pricePerGramInput, setPricePerGramInput] = useState(String(DEFAULT_PRICE_PER_POUND));
   const [livePriceStatus, setLivePriceStatus] = useState('idle'); // idle | loading | ready | error
   const [showTotal, setShowTotal] = useState(true);
+  const [expandedDays, setExpandedDays] = useState(() => ({
+    [getDayKey(new Date())]: true,
+  }));
   const [formError, setFormError] = useState('');
   const [isSavingRecord, setIsSavingRecord] = useState(false);
 
@@ -86,6 +107,30 @@ export default function Records({ isAdmin }) {
       record.worker.toLowerCase().includes(normalizedQuery);
     return matchesCategory && matchesQuery;
   });
+
+  const recordsByDay = filteredRecords.reduce((groups, record) => {
+    const date = getRecordDate(record);
+    const key = date ? getDayKey(date) : 'unknown';
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(record);
+    return groups;
+  }, {});
+  const sortedDayKeys = Object.keys(recordsByDay).sort((a, b) => {
+    if (a === 'unknown') return 1;
+    if (b === 'unknown') return -1;
+    return b.localeCompare(a);
+  });
+  sortedDayKeys.forEach((key) => {
+    recordsByDay[key].sort((a, b) => {
+      const aDate = getRecordDate(a);
+      const bDate = getRecordDate(b);
+      if (!aDate || !bDate) return 0;
+      return bDate.getTime() - aDate.getTime();
+    });
+  });
+  const toggleDay = (key) =>
+    setExpandedDays((prev) => ({ ...prev, [key]: !prev[key] }));
+  const columnCount = (showTotal ? 8 : 7) + (isAdmin ? 1 : 0);
 
   const activeWorkerQuery =
     workerPickerMode === 'browse'
@@ -378,58 +423,84 @@ export default function Records({ isAdmin }) {
               </tr>
             </thead>
             <tbody>
-              {filteredRecords.length === 0 ? (
+              {sortedDayKeys.length === 0 ? (
                 <tr>
-                  <td colSpan={(showTotal ? 8 : 7) + (isAdmin ? 1 : 0)} className="empty-state">
+                  <td colSpan={columnCount} className="empty-state">
                     No matching records found.
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((record) => {
-                  const amountPaidValue = Number(record.amountPaid ?? 0);
-                  const hasTips = record.tips !== null && record.tips !== undefined;
-                  const tipsValue = hasTips ? Number(record.tips) : null;
-                  const totalValue = amountPaidValue + (tipsValue ?? 0);
+                sortedDayKeys.map((dayKey) => {
+                  const isExpanded = Boolean(expandedDays[dayKey]);
                   return (
-                    <tr key={record.id}>
-                      <td>{record.displayId || record.id}</td>
-                      <td>{record.worker}</td>
-                      <td>{formatWeight(record.weightLbs)}</td>
-                      <td>
-                        <span
-                          className={`status-pill ${
-                            CATEGORY_CLASSES[record.category] || 'status-pill--picked'
-                          }`}
-                          title={record.category === 'other' && record.purpose ? record.purpose : undefined}
-                        >
-                          {CATEGORY_LABELS[record.category] || record.category}
-                          {record.category === 'other' && record.purpose ? `: ${record.purpose}` : ''}
-                        </span>
-                      </td>
-                      <td>{formatMoney(amountPaidValue)}</td>
-                      <td>
-                        {tipsValue === null ? (
-                          '-'
-                        ) : (
-                          <span className="status-pill status-pill--transit">
-                            {formatMoney(tipsValue)}
-                          </span>
-                        )}
-                      </td>
-                      {showTotal && <td>{formatMoney(totalValue)}</td>}
-                      <td>{record.dateTime || record.time || '-'}</td>
-                      {isAdmin && (
-                        <td>
+                    <Fragment key={dayKey}>
+                      <tr className="records-day-row">
+                        <td colSpan={columnCount}>
                           <button
                             type="button"
-                            className="secondary-pill-btn"
-                            onClick={() => void handleDeleteRecord(record)}
+                            className="records-day-toggle"
+                            onClick={() => toggleDay(dayKey)}
+                            aria-expanded={isExpanded}
                           >
-                            Delete
+                            <span className={isExpanded ? '' : 'is-collapsed'}>
+                              <ChevronDownIcon />
+                            </span>
+                            <span>{getDayLabel(dayKey)}</span>
+                            <span className="records-day-count">
+                              {recordsByDay[dayKey].length} record
+                              {recordsByDay[dayKey].length === 1 ? '' : 's'}
+                            </span>
                           </button>
                         </td>
-                      )}
-                    </tr>
+                      </tr>
+                      {isExpanded && recordsByDay[dayKey].map((record) => {
+                        const amountPaidValue = Number(record.amountPaid ?? 0);
+                        const hasTips = record.tips !== null && record.tips !== undefined;
+                        const tipsValue = hasTips ? Number(record.tips) : null;
+                        const totalValue = amountPaidValue + (tipsValue ?? 0);
+                        return (
+                          <tr key={record.id}>
+                            <td>{record.displayId || record.id}</td>
+                            <td>{record.worker}</td>
+                            <td>{formatWeight(record.weightLbs)}</td>
+                            <td>
+                              <span
+                                className={`status-pill ${
+                                  CATEGORY_CLASSES[record.category] || 'status-pill--picked'
+                                }`}
+                                title={record.category === 'other' && record.purpose ? record.purpose : undefined}
+                              >
+                                {CATEGORY_LABELS[record.category] || record.category}
+                                {record.category === 'other' && record.purpose ? `: ${record.purpose}` : ''}
+                              </span>
+                            </td>
+                            <td>{formatMoney(amountPaidValue)}</td>
+                            <td>
+                              {tipsValue === null ? (
+                                '-'
+                              ) : (
+                                <span className="status-pill status-pill--transit">
+                                  {formatMoney(tipsValue)}
+                                </span>
+                              )}
+                            </td>
+                            {showTotal && <td>{formatMoney(totalValue)}</td>}
+                            <td>{record.dateTime || record.time || '-'}</td>
+                            {isAdmin && (
+                              <td>
+                                <button
+                                  type="button"
+                                  className="secondary-pill-btn"
+                                  onClick={() => void handleDeleteRecord(record)}
+                                >
+                                  Delete
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
                   );
                 })
               )}
