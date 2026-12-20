@@ -277,6 +277,10 @@ export default function Records({ isAdmin }) {
     const numericAmount = parseFloat(amountInput) || 0;
     const numericAmountAllowed = parseFloat(amountAllowedInput) || 0;
     const trimmedPurpose = purposeInput.trim();
+    if (selectedType === 'payout' && effectivePayChop && chopPaidBack <= 0) {
+      setFormError('Enter the chop amount to pay back.');
+      return;
+    }
     const amounts = selectedType === 'payout'
       ? {
           amount_paid: Math.round(Math.max(0, amountToBePaid) * 100) / 100,
@@ -817,7 +821,9 @@ export default function Records({ isAdmin }) {
                       onChange={(e) => {
                         const checked = e.target.checked;
                         setPayChop(checked);
-                        if (!checked) setChopDeductionInput('');
+                        setChopDeductionInput(
+                          checked ? chopOwedBefore.toFixed(2) : ''
+                        );
                       }}
                       disabled={!canPayChop}
                     />
