@@ -238,7 +238,7 @@ export default function Settings({ isAdmin }) {
             </label>
 
             <label className="modal-field">
-              <span>Default price per pound</span>
+              <span>Default price per gram</span>
               <input
                 type="number"
                 step="0.01"

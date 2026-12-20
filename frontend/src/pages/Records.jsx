@@ -58,7 +58,7 @@ export default function Records({ isAdmin }) {
   const [amountAllowedInput, setAmountAllowedInput] = useState('');
   const [payChop, setPayChop] = useState(false);
   const [chopDeductionInput, setChopDeductionInput] = useState('');
-  const [pricePerPoundInput, setPricePerPoundInput] = useState(String(DEFAULT_PRICE_PER_POUND));
+  const [pricePerGramInput, setPricePerGramInput] = useState(String(DEFAULT_PRICE_PER_POUND));
   const [livePriceStatus, setLivePriceStatus] = useState('idle'); // idle | loading | ready | error
   const [showTotal, setShowTotal] = useState(true);
   const [formError, setFormError] = useState('');
@@ -67,7 +67,7 @@ export default function Records({ isAdmin }) {
   useEffect(() => {
     if (settings?.weightUnit) setWeightUnit(settings.weightUnit);
     if (settings?.pricePerPound !== undefined) {
-      setPricePerPoundInput(String(settings.pricePerPound));
+      setPricePerGramInput(String(settings.pricePerPound));
     }
   }, [settings?.weightUnit, settings?.pricePerPound]);
 
@@ -126,7 +126,7 @@ export default function Records({ isAdmin }) {
     setLivePriceStatus('loading');
     try {
       const livePerPound = await fetchGoldPricePerPound();
-      setPricePerPoundInput(livePerPound.toFixed(2));
+      setPricePerGramInput((livePerPound / GRAMS_PER_POUND).toFixed(2));
       setLivePriceStatus('ready');
     } catch {
       setLivePriceStatus('error');
@@ -144,7 +144,7 @@ export default function Records({ isAdmin }) {
     setAmountAllowedInput('');
     setPayChop(false);
     setChopDeductionInput('');
-    setPricePerPoundInput(String(settings?.pricePerPound ?? DEFAULT_PRICE_PER_POUND));
+    setPricePerGramInput(String(settings?.pricePerPound ?? DEFAULT_PRICE_PER_POUND));
     setLivePriceStatus('idle');
   };
 
@@ -182,11 +182,14 @@ export default function Records({ isAdmin }) {
   const canPayChop = chopOwedBefore > 0;
   const effectivePayChop = payChop && canPayChop;
 
-  const pricePerPound = parseFloat(pricePerPoundInput) || 0;
+  const pricePerGram = parseFloat(pricePerGramInput) || 0;
   const numericWeight = parseFloat(weightInput) || 0;
   const weightInLbs =
     weightUnit === 'g' ? numericWeight / GRAMS_PER_POUND : numericWeight;
-  const goldValue = weightInLbs * pricePerPound;
+  const weightInGrams = weightUnit === 'g' ? numericWeight : numericWeight * GRAMS_PER_POUND;
+  // Gold value = (weight in grams / 8) * (price of gold per gram)
+  const goldValue = (weightInGrams / 8) * pricePerGram;
+  const pricePerPound = pricePerGram * GRAMS_PER_POUND;
   const parsedChopDeduction = parseFloat(chopDeductionInput);
   const chopDeductionAmount =
     effectivePayChop && !Number.isNaN(parsedChopDeduction) && parsedChopDeduction > 0
@@ -648,16 +651,16 @@ export default function Records({ isAdmin }) {
               {selectedType === 'payout' && (
                 <>
                   <label className="modal-field">
-                    <span>Price per pound (GHS)</span>
+                    <span>Price per gram (GHS)</span>
                     <div className="price-field-row">
                       <input
                         type="number"
                         step="0.01"
                         min="0"
                         placeholder="0.00"
-                        value={pricePerPoundInput}
+                        value={pricePerGramInput}
                         onChange={(e) => {
-                          setPricePerPoundInput(e.target.value);
+                          setPricePerGramInput(e.target.value);
                           setLivePriceStatus('idle');
                         }}
                         required
@@ -755,8 +758,8 @@ export default function Records({ isAdmin }) {
                   <span>{formatWeight(weightInLbs)}</span>
                 </div>
                 <div className="summary-row">
-                  <span>Price per pound:</span>
-                  <span>GHS {pricePerPound.toFixed(2)}</span>
+                  <span>Price per gram:</span>
+                  <span>GHS {pricePerGram.toFixed(2)}</span>
                 </div>
                 <div className="summary-row">
                   <span>Gold value:</span>
