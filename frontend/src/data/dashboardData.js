@@ -7,6 +7,13 @@ export const KPI_CARDS = [
     accent: true,
   },
   {
+    id: 'today-expense',
+    title: 'Daily expenses',
+    value: 'GHS 0.00',
+    delta: 'No records yet',
+    accent: false,
+  },
+  {
     id: 'today-weights',
     title: 'Total weights for today',
     value: '0 g',

@@ -32,6 +32,9 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
   const weekExpense = weekRecords
     .filter((record) => record.category === 'payout')
     .reduce((total, record) => total + Number(record.amountPaid || 0), 0);
+  const todayExpense = todayRecords
+    .filter((record) => record.category === 'payout')
+    .reduce((total, record) => total + Number(record.amountPaid || 0), 0);
   const todayChops = todayRecords.reduce(
     (total, record) => total + Number(record.amounts?.chops_given || 0),
     0
@@ -46,12 +49,14 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
 
   const cardValues = {
     'weekly-expense': `GHS ${weekExpense.toFixed(2)}`,
+    'today-expense': `GHS ${todayExpense.toFixed(2)}`,
     'today-weights': formatWeight(todayWeightLbs, weightUnit),
     'today-chops': `GHS ${todayChops.toFixed(2)}`,
     'chops-paid': `GHS ${chopsPaidBack.toFixed(2)}`,
   };
   const cardDeltas = {
     'weekly-expense': `${weekRecords.length} record${weekRecords.length === 1 ? '' : 's'} this week`,
+    'today-expense': `${todayRecords.length} record${todayRecords.length === 1 ? '' : 's'} today`,
     'today-weights': `${todayRecords.length} record${todayRecords.length === 1 ? '' : 's'} today`,
     'today-chops': 'Chops issued today',
     'chops-paid': 'Total repayments recorded',
