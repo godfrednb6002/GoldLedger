@@ -20,11 +20,13 @@ const RECORD_AMOUNT_TYPES = new Set([
   'amount_paid',
   'amount_allowed',
   'chop_paid_back',
+  'other_amount',
 ]);
 const CATEGORY_AMOUNT_TYPES = {
   chops: new Set(['chops_given']),
   'chops-paid': new Set(['chops_repaid']),
   payout: new Set(['amount_paid', 'amount_allowed', 'chop_paid_back']),
+  other: new Set(['other_amount']),
 };
 const ACCOUNT_RETENTION_DAYS = 30;
 
@@ -1247,7 +1249,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
   app.get('/api/records', authenticate, requireApproved, async (request, response, next) => {
     try {
       const result = await pool.query(
-        `SELECT r.record_id, r.category_code, r.happened_at,
+        `SELECT r.record_id, r.category_code, r.happened_at, r.purpose,
           w.worker_id, w.name AS worker_name, rw.weight_lbs, rp.price_per_pound,
           COALESCE(
             (SELECT jsonb_object_agg(ra.amount_type_code, ra.amount)
@@ -1272,6 +1274,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           weightLbs: row.weight_lbs === null ? null : Number(row.weight_lbs),
           pricePerPound: row.price_per_pound === null ? null : Number(row.price_per_pound),
           amounts: row.amounts,
+          purpose: row.purpose,
         })),
       });
     } catch (error) {
@@ -1288,7 +1291,9 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       weightLbs,
       pricePerPound,
       amounts = {},
+      purpose,
     } = request.body || {};
+    const normalizedPurpose = typeof purpose === 'string' ? purpose.trim() : '';
     if (
       (id !== undefined && !UUID_PATTERN.test(id)) ||
       !UUID_PATTERN.test(workerId || '') ||
@@ -1313,6 +1318,12 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     if (category !== 'payout' && Object.keys(amounts).length !== 1) {
       return sendError(response, 400, 'INVALID_INPUT', 'Chop records need their corresponding amount.');
     }
+    if (category === 'other' && !normalizedPurpose) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Other records need a purpose.');
+    }
+    if (normalizedPurpose.length > 200) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Purpose is too long.');
+    }
 
     const occurredAt = happenedAt === undefined ? new Date() : new Date(happenedAt);
     if (Number.isNaN(occurredAt.getTime())) {
@@ -1324,14 +1335,15 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       await client.query('BEGIN');
       let record;
       let created = true;
+      const recordPurpose = category === 'other' ? normalizedPurpose : null;
       if (id) {
         const inserted = await client.query(
           `INSERT INTO records (
-             record_id, workspace_id, worker_id, category_code, happened_at, created_by_user_id
-           ) VALUES ($1, $2, $3, $4, $5, $6)
+             record_id, workspace_id, worker_id, category_code, happened_at, created_by_user_id, purpose
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (record_id) DO NOTHING
            RETURNING record_id, happened_at`,
-          [id, WORKSPACE_ID, workerId, category, occurredAt, request.user.user_id]
+          [id, WORKSPACE_ID, workerId, category, occurredAt, request.user.user_id, recordPurpose]
         );
         record = inserted.rows[0];
         if (!record) {
@@ -1348,10 +1360,10 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
         }
       } else {
         const inserted = await client.query(
-          `INSERT INTO records (workspace_id, worker_id, category_code, happened_at, created_by_user_id)
-           VALUES ($1, $2, $3, $4, $5)
+          `INSERT INTO records (workspace_id, worker_id, category_code, happened_at, created_by_user_id, purpose)
+           VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING record_id, happened_at`,
-          [WORKSPACE_ID, workerId, category, occurredAt, request.user.user_id]
+          [WORKSPACE_ID, workerId, category, occurredAt, request.user.user_id, recordPurpose]
         );
         record = inserted.rows[0];
       }
@@ -1383,6 +1395,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           weightLbs: category === 'payout' ? weightLbs : null,
           pricePerPound: category === 'payout' ? pricePerPound : null,
           amounts,
+          purpose: recordPurpose,
         },
       });
     } catch (error) {

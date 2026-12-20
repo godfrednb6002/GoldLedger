@@ -947,6 +947,12 @@ button {
   border: 1px solid rgba(52, 211, 153, 0.35);
 }
 
+.category-pill--other {
+  background-color: rgba(96, 165, 250, 0.16);
+  color: #60a5fa;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
 .worker-status--active {
   background-color: rgba(52, 211, 153, 0.16);
   color: #34d399;
@@ -1147,6 +1153,20 @@ button {
 
 .modal-card--paid .modal-actions .primary-pill-btn {
   background-color: #34d399;
+  color: var(--text-dark);
+}
+
+.modal-card--other {
+  border-color: rgba(96, 165, 250, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(96, 165, 250, 0.14);
+}
+
+.modal-card--other .modal-field input:focus {
+  border-color: #60a5fa;
+}
+
+.modal-card--other .modal-actions .primary-pill-btn {
+  background-color: #60a5fa;
   color: var(--text-dark);
 }
 

@@ -11,24 +11,28 @@ const CATEGORY_LABELS = {
   chops: 'Chops given out',
   payout: 'Buy Gold',
   'chops-paid': 'Chops paid back',
+  other: 'Other',
 };
 
 const CATEGORY_CLASSES = {
   chops: 'category-pill--chops',
   payout: 'category-pill--payout',
   'chops-paid': 'category-pill--paid',
+  other: 'category-pill--other',
 };
 
 const MODAL_THEME_CLASSES = {
   chops: 'modal-card--chops',
   payout: 'modal-card--payout',
   'chops-paid': 'modal-card--paid',
+  other: 'modal-card--other',
 };
 
 const RECORD_TYPES = [
   { key: 'chops', label: 'Chops given out' },
-  { key: 'payout', label: 'Buy Gold' },
   { key: 'chops-paid', label: 'Chops paid back' },
+  { key: 'payout', label: 'Buy gold' },
+  { key: 'other', label: 'Other' },
 ];
 
 const parseGhsAmount = (value) => {
@@ -50,6 +54,7 @@ export default function Records({ isAdmin }) {
   const [workerSearch, setWorkerSearch] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
+  const [purposeInput, setPurposeInput] = useState('');
   const [amountAllowedInput, setAmountAllowedInput] = useState('');
   const [payChop, setPayChop] = useState(false);
   const [chopDeductionInput, setChopDeductionInput] = useState('');
@@ -114,6 +119,7 @@ export default function Records({ isAdmin }) {
     setSelectedType(typeKey);
     setTypeMenuOpen(false);
     setAmountInput('');
+    setPurposeInput('');
   };
 
   const handleUseLivePrice = async () => {
@@ -134,6 +140,7 @@ export default function Records({ isAdmin }) {
     setWorkerSearch('');
     setWeightInput('');
     setAmountInput('');
+    setPurposeInput('');
     setAmountAllowedInput('');
     setPayChop(false);
     setChopDeductionInput('');
@@ -205,6 +212,7 @@ export default function Records({ isAdmin }) {
       weightUnit === 'g' ? numericWeightValue / GRAMS_PER_POUND : numericWeightValue;
     const numericAmount = parseFloat(amountInput) || 0;
     const numericAmountAllowed = parseFloat(amountAllowedInput) || 0;
+    const trimmedPurpose = purposeInput.trim();
     const amounts = selectedType === 'payout'
       ? {
           amount_paid: Math.round(Math.max(0, amountToBePaid) * 100) / 100,
@@ -214,6 +222,10 @@ export default function Records({ isAdmin }) {
           ...(chopPaidBack > 0
             ? { chop_paid_back: Math.round(chopPaidBack * 100) / 100 }
             : {}),
+        }
+      : selectedType === 'other'
+      ? {
+          other_amount: Math.round(numericAmount * 100) / 100,
         }
       : {
           [selectedType === 'chops' ? 'chops_given' : 'chops_repaid']:
@@ -232,6 +244,7 @@ export default function Records({ isAdmin }) {
               pricePerPound,
             }
           : {}),
+        ...(selectedType === 'other' ? { purpose: trimmedPurpose } : {}),
         amounts,
       });
       closeModal();
@@ -384,8 +397,10 @@ export default function Records({ isAdmin }) {
                           className={`status-pill ${
                             CATEGORY_CLASSES[record.category] || 'status-pill--picked'
                           }`}
+                          title={record.category === 'other' && record.purpose ? record.purpose : undefined}
                         >
                           {CATEGORY_LABELS[record.category] || record.category}
+                          {record.category === 'other' && record.purpose ? `: ${record.purpose}` : ''}
                         </span>
                       </td>
                       <td>{formatMoney(amountPaidValue)}</td>
@@ -600,6 +615,34 @@ export default function Records({ isAdmin }) {
                     ))}
                   </div>
                 </div>
+              )}
+
+              {selectedType === 'other' && (
+                <>
+                  <label className="modal-field">
+                    <span>Purpose (eg: mercury (quantity) purchases)</span>
+                    <input
+                      type="text"
+                      placeholder="Enter purpose"
+                      value={purposeInput}
+                      onChange={(e) => setPurposeInput(e.target.value)}
+                      required
+                    />
+                  </label>
+
+                  <div className="modal-field">
+                    <span>Amount (GHS)</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={amountInput}
+                      onChange={(e) => setAmountInput(e.target.value)}
+                      required
+                    />
+                  </div>
+                </>
               )}
 
               {selectedType === 'payout' && (

@@ -43,9 +43,10 @@ export const ORDERS = [];
 
 export const FILTER_TABS = [
   { key: 'all', label: 'All', count: 0 },
-  { key: 'payout', label: 'Buy Gold', count: 0 },
   { key: 'chops', label: 'Chops given out', count: 0 },
   { key: 'chops-paid', label: 'Chops paid back', count: 0 },
+  { key: 'payout', label: 'Buy Gold', count: 0 },
+  { key: 'other', label: 'Other', count: 0 },
 ];
 
 export const PERIODS = ['This week', 'Last week', 'This month'];

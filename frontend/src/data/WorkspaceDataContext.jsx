@@ -43,6 +43,7 @@ const STATUS_CODES = Object.fromEntries(
 const CATEGORY_AMOUNT = {
   chops: 'chops_given',
   'chops-paid': 'chops_repaid',
+  other: 'other_amount',
 };
 
 const newId = () => crypto.randomUUID();
@@ -101,6 +102,7 @@ const mapRecord = (record) => {
     amountPaid: Number(amounts.amount_paid ?? amounts[categoryAmount] ?? 0),
     tips: amounts.amount_allowed === undefined ? null : amounts.amount_allowed,
     chopPaidBack: Number(amounts.chop_paid_back || 0),
+    purpose: record.purpose ?? null,
   };
 };
 
@@ -535,6 +537,7 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
       weightLbs: recordInput.weightLbs ?? null,
       pricePerPound: recordInput.pricePerPound ?? null,
       amounts: recordInput.amounts,
+      purpose: recordInput.purpose ?? null,
     });
     const nextData = {
       ...dataRef.current,
@@ -555,6 +558,7 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
         weightLbs: record.weightLbs,
         pricePerPound: record.pricePerPound,
         amounts: record.amounts,
+        ...(record.purpose ? { purpose: record.purpose } : {}),
       },
       label: `Add ${record.category} record for ${worker.name}`,
       status: 'pending',

@@ -7,12 +7,14 @@ const CATEGORY_LABELS = {
   chops: 'Chops given out',
   payout: 'Buy Gold',
   'chops-paid': 'Chops paid back',
+  other: 'Other',
 };
 
 const CATEGORY_CLASSES = {
   chops: 'category-pill--chops',
   payout: 'category-pill--payout',
   'chops-paid': 'category-pill--paid',
+  other: 'category-pill--other',
 };
 
 export default function OrdersPanel({ searchQuery, onSearchChange }) {
