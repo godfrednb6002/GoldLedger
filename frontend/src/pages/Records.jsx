@@ -95,14 +95,22 @@ export default function Records({ isAdmin }) {
   }, [settings?.weightUnit, settings?.pricePerPound]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const matchesCategoryFilter = (record, filter) => {
+    if (filter === 'all') return true;
+    if (filter === 'chops-paid') {
+      return record.category === 'chops-paid' || Number(record.chopPaidBack || 0) > 0;
+    }
+    return record.category === filter;
+  };
+
   const filterTabs = FILTER_TABS.map((tab) => ({
     ...tab,
     count: tab.key === 'all'
       ? records.length
-      : records.filter((record) => record.category === tab.key).length,
+      : records.filter((record) => matchesCategoryFilter(record, tab.key)).length,
   }));
   const filteredRecords = records.filter((record) => {
-    const matchesCategory = activeFilter === 'all' || record.category === activeFilter;
+    const matchesCategory = matchesCategoryFilter(record, activeFilter);
     const matchesQuery =
       normalizedQuery === '' ||
       record.id.toLowerCase().includes(normalizedQuery) ||
@@ -484,17 +492,31 @@ export default function Records({ isAdmin }) {
                             <td>{record.worker}</td>
                             <td>{formatWeight(record.weightLbs)}</td>
                             <td>
-                              <span
-                                className={`status-pill ${
-                                  CATEGORY_CLASSES[record.category] || 'status-pill--picked'
-                                }`}
-                                title={record.category === 'other' && record.purpose ? record.purpose : undefined}
-                              >
-                                {CATEGORY_LABELS[record.category] || record.category}
-                                {record.category === 'other' && record.purpose ? `: ${record.purpose}` : ''}
-                              </span>
+                              <div className="record-category-stack">
+                                <span
+                                  className={`status-pill ${
+                                    CATEGORY_CLASSES[record.category] || 'status-pill--picked'
+                                  }`}
+                                  title={record.category === 'other' && record.purpose ? record.purpose : undefined}
+                                >
+                                  {CATEGORY_LABELS[record.category] || record.category}
+                                  {record.category === 'other' && record.purpose ? `: ${record.purpose}` : ''}
+                                </span>
+                                {Number(record.chopPaidBack || 0) > 0 && record.category === 'payout' && (
+                                  <span className="status-pill category-pill--paid">
+                                    Chop paid back
+                                  </span>
+                                )}
+                              </div>
                             </td>
-                            <td>{formatMoney(amountPaidValue)}</td>
+                            <td>
+                              <div>{formatMoney(amountPaidValue)}</div>
+                              {Number(record.chopPaidBack || 0) > 0 && (
+                                <div className="record-subtext">
+                                  Chop paid: {formatMoney(Number(record.chopPaidBack || 0))}
+                                </div>
+                              )}
+                            </td>
                             <td>
                               {tipsValue === null ? (
                                 '-'

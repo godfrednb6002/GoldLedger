@@ -972,6 +972,19 @@ button {
   cursor: not-allowed;
 }
 
+.record-category-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.record-subtext {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
