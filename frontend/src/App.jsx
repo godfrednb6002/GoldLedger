@@ -42,21 +42,11 @@ const NAV_PATHS = {
 const isConnectionFailure = (error) =>
   !navigator.onLine || error instanceof TypeError || error.status >= 500;
 
-const DEV_BYPASS_AUTH =
-  import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_AUTH === 'true';
-const DEV_USER = {
-  id: 'local-dev-user',
-  name: 'Local Dev',
-  email: 'dev@local.test',
-  role: 'admin',
-  status: 'approved',
-};
-
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(() => (DEV_BYPASS_AUTH ? DEV_USER : null));
+  const [currentUser, setCurrentUser] = useState(null);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoadingAuth, setIsLoadingAuth] = useState(!DEV_BYPASS_AUTH);
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [authError, setAuthError] = useState('');
 
   const navigate = (path, replace = false) => {
@@ -90,8 +80,6 @@ export default function App() {
   }, [currentUser?.status]);
 
   useEffect(() => {
-    if (DEV_BYPASS_AUTH) return undefined;
-
     let active = true;
     const restoreSession = async () => {
       const cachedUser = await loadCachedWorkspaceUser().catch(() => null);
