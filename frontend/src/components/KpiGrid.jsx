@@ -1,6 +1,5 @@
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { KPI_CARDS } from '../data/dashboardData.js';
-import { ArrowUpRightIcon } from './Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 
@@ -88,12 +87,6 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
                     <option value="g">g</option>
                   </select>
                 )}
-                <button
-                  className={`arrow-btn ${card.accent ? 'arrow-btn--dark' : ''}`}
-                  aria-label={`View ${card.title} details`}
-                >
-                  <ArrowUpRightIcon />
-                </button>
               </div>
             </div>
             <div className="kpi-body">

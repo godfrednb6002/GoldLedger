@@ -8,6 +8,7 @@ import Workers from './pages/Workers.jsx';
 import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
 import Accounts from './pages/Accounts.jsx';
+import Analysis from './pages/Analysis.jsx';
 import { authClient } from './data/auth.js';
 import { loadCurrentUser, logoutAdminPasswordProof } from './data/api.js';
 import {
@@ -24,6 +25,7 @@ const ROUTES = {
   '/dashboard': 'Dashboard | GoldLedger',
   '/records': 'Records | GoldLedger',
   '/workers': 'Workers | GoldLedger',
+  '/analysis': 'Analysis | GoldLedger',
   '/settings': 'Settings | GoldLedger',
   '/accounts': 'Account approvals | GoldLedger',
 };
@@ -32,6 +34,7 @@ const NAV_PATHS = {
   overview: '/dashboard',
   records: '/records',
   workers: '/workers',
+  analysis: '/analysis',
   accounts: '/accounts',
   settings: '/settings',
 };
@@ -39,11 +42,21 @@ const NAV_PATHS = {
 const isConnectionFailure = (error) =>
   !navigator.onLine || error instanceof TypeError || error.status >= 500;
 
+const DEV_BYPASS_AUTH =
+  import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_AUTH === 'true';
+const DEV_USER = {
+  id: 'local-dev-user',
+  name: 'Local Dev',
+  email: 'dev@local.test',
+  role: 'admin',
+  status: 'approved',
+};
+
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => (DEV_BYPASS_AUTH ? DEV_USER : null));
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [isLoadingAuth, setIsLoadingAuth] = useState(!DEV_BYPASS_AUTH);
   const [authError, setAuthError] = useState('');
 
   const navigate = (path, replace = false) => {
@@ -77,6 +90,8 @@ export default function App() {
   }, [currentUser?.status]);
 
   useEffect(() => {
+    if (DEV_BYPASS_AUTH) return undefined;
+
     let active = true;
     const restoreSession = async () => {
       const cachedUser = await loadCachedWorkspaceUser().catch(() => null);
@@ -262,6 +277,8 @@ export default function App() {
             <Records isAdmin={currentUser.role === 'admin'} />
           ) : activeNav === 'workers' ? (
             <Workers />
+          ) : activeNav === 'analysis' ? (
+            <Analysis />
           ) : activeNav === 'settings' ? (
             <Settings isAdmin={currentUser.role === 'admin'} />
           ) : (

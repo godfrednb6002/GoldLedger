@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { FILTER_TABS } from '../data/dashboardData.js';
+import { FILTER_TABS, matchesRecordFilter } from '../data/dashboardData.js';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { fetchGoldPricePerPound } from '../data/goldPrice.js';
 import { ChevronDownIcon, SearchIcon } from '../components/Icons.jsx';
@@ -95,22 +95,15 @@ export default function Records({ isAdmin }) {
   }, [settings?.weightUnit, settings?.pricePerPound]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const matchesCategoryFilter = (record, filter) => {
-    if (filter === 'all') return true;
-    if (filter === 'chops-paid') {
-      return record.category === 'chops-paid' || Number(record.chopPaidBack || 0) > 0;
-    }
-    return record.category === filter;
-  };
 
   const filterTabs = FILTER_TABS.map((tab) => ({
     ...tab,
     count: tab.key === 'all'
       ? records.length
-      : records.filter((record) => matchesCategoryFilter(record, tab.key)).length,
+      : records.filter((record) => matchesRecordFilter(record, tab.key)).length,
   }));
   const filteredRecords = records.filter((record) => {
-    const matchesCategory = matchesCategoryFilter(record, activeFilter);
+    const matchesCategory = matchesRecordFilter(record, activeFilter);
     const matchesQuery =
       normalizedQuery === '' ||
       record.id.toLowerCase().includes(normalizedQuery) ||
@@ -348,10 +341,6 @@ export default function Records({ isAdmin }) {
           <div className="filter-tabs" role="tablist" aria-label="Record filters">
             {filterTabs.map((tab) => {
               const isActive = activeFilter === tab.key;
-              const count =
-                tab.key === 'all'
-                  ? records.length
-                  : records.filter((r) => r.category === tab.key).length;
 
               return (
                 <button
@@ -362,7 +351,7 @@ export default function Records({ isAdmin }) {
                   onClick={() => setActiveFilter(tab.key)}
                 >
                   <span>{tab.label}</span>
-                  <span className="tab-badge">{count}</span>
+                  <span className="tab-badge">{tab.count}</span>
                 </button>
               );
             })}

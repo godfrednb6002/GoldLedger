@@ -1,5 +1,4 @@
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
-import { ArrowUpRightIcon } from './Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 
@@ -40,9 +39,6 @@ export default function TopCustomers({ weightUnit }) {
                   <span className="customer-count">{weightValue}</span>
                   <span className="customer-unit">{weightUnit}</span>
                 </div>
-                <button className="arrow-btn" aria-label={`View ${worker.name} details`}>
-                  <ArrowUpRightIcon />
-                </button>
               </div>
             </article>
           );

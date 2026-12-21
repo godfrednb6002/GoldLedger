@@ -119,6 +119,18 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
             </button>
           ))}
           <button
+            className={`nav-btn ${activeNav === 'analysis' ? 'active' : ''}`}
+            onClick={() => onSelectNav('analysis')}
+            title="Analysis"
+            aria-label="Analysis"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 3v18h18" />
+              <path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3" />
+            </svg>
+            {expanded && <span className="nav-label">Analysis</span>}
+          </button>
+          <button
             className={`nav-btn sync-nav-btn ${syncOpen ? 'active' : ''}`}
             onClick={() => setSyncOpen((open) => !open)}
             title="Synchronization status"

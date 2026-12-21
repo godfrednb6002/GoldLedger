@@ -49,4 +49,15 @@ export const FILTER_TABS = [
   { key: 'other', label: 'Other', count: 0 },
 ];
 
+export const hasChopPaidBack = (record) =>
+  Number(record?.amounts?.chop_paid_back ?? record?.chopPaidBack ?? 0) > 0;
+
+export const matchesRecordFilter = (record, filter) => {
+  if (filter === 'all') return true;
+  if (filter === 'chops-paid') {
+    return record.category === 'chops-paid' || hasChopPaidBack(record);
+  }
+  return record.category === filter;
+};
+
 export const PERIODS = ['This week', 'Last week', 'This month'];

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FILTER_TABS } from '../data/dashboardData.js';
+import { FILTER_TABS, hasChopPaidBack, matchesRecordFilter } from '../data/dashboardData.js';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { SearchIcon } from './Icons.jsx';
 
@@ -26,11 +26,11 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
     ...tab,
     count: tab.key === 'all'
       ? records.length
-      : records.filter((record) => record.category === tab.key).length,
+      : records.filter((record) => matchesRecordFilter(record, tab.key)).length,
   }));
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredOrders = records.filter((order) => {
-    const matchesCategory = activeFilter === 'all' || order.category === activeFilter;
+    const matchesCategory = matchesRecordFilter(order, activeFilter);
     const matchesQuery =
       normalizedQuery === '' ||
       String(order.displayId || order.id).toLowerCase().includes(normalizedQuery) ||
@@ -112,9 +112,14 @@ export default function OrdersPanel({ searchQuery, onSearchChange }) {
                   <td>{order.worker}</td>
                   <td>{order.dateTime || order.time || '-'}</td>
                   <td>
-                    <span className={`status-pill ${CATEGORY_CLASSES[order.category] || 'status-pill--picked'}`}>
-                      {CATEGORY_LABELS[order.category] || order.category}
-                    </span>
+                    <div className="record-category-stack">
+                      <span className={`status-pill ${CATEGORY_CLASSES[order.category] || 'status-pill--picked'}`}>
+                        {CATEGORY_LABELS[order.category] || order.category}
+                      </span>
+                      {order.category === 'payout' && hasChopPaidBack(order) && (
+                        <span className="status-pill category-pill--paid">Chop paid back</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
