@@ -1588,7 +1588,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
         const row = dailyByDay.get(dayIndex);
         const weight = roundWeight(row?.weight_g ?? 0);
         const amountPaid = roundMoney(row?.amount_paid ?? 0);
-        const chopOwed = roundMoney(row?.chop_owed ?? 0);
+        const chopOwed = Math.max(0, roundMoney(row?.chop_owed ?? 0));
         const tips = roundMoney(row?.tips ?? 0);
         const others = roundMoney(row?.others ?? 0);
         const overallTotal = roundMoney(amountPaid + chopOwed + others);

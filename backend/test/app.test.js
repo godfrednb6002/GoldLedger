@@ -577,15 +577,15 @@ test('weekly expenses are calculated from database records and saved entries rem
   assert.equal(loaded.entries[0].tips, 23);
   assert.equal(loaded.entries[0].overallTotal, 52492);
   assert.equal(loaded.entries[0].amd, 447531);
-  assert.equal(loaded.entries[1].chopOwed, -20);
-  assert.equal(loaded.entries[1].overallTotal, 49480);
+  assert.equal(loaded.entries[1].chopOwed, 0);
+  assert.equal(loaded.entries[1].overallTotal, 49500);
   assert.equal(loaded.totals.weight, 905.6667);
   assert.equal(loaded.totals.amountPaid, 101887);
-  assert.equal(loaded.totals.chopOwed, 80);
+  assert.equal(loaded.totals.chopOwed, 100);
   assert.equal(loaded.totals.tips, 33);
   assert.equal(loaded.totals.others, 5);
-  assert.equal(loaded.totals.overallTotal, 101972);
-  assert.equal(loaded.finalAmd, 398061);
+  assert.equal(loaded.totals.overallTotal, 101992);
+  assert.equal(loaded.finalAmd, 398041);
   assert.equal(loaded.grandTotal, 500033);
   assert.equal(loaded.capitalPlusTips, 500033);
 
