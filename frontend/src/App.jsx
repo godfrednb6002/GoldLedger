@@ -7,7 +7,6 @@ import Records from './pages/Records.jsx';
 import Workers from './pages/Workers.jsx';
 import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
-import Analysis from './pages/Analysis.jsx';
 import WeeklyExpenses from './pages/WeeklyExpenses.jsx';
 import { authClient } from './data/auth.js';
 import { loadCurrentUser, logoutAdminPasswordProof } from './data/api.js';
@@ -25,7 +24,6 @@ const ROUTES = {
   '/dashboard': 'Dashboard | GoldLedger',
   '/records': 'Records | GoldLedger',
   '/workers': 'Workers | GoldLedger',
-  '/analysis': 'Analysis | GoldLedger',
   '/weekly-expenses': 'Weekly Expenses | GoldLedger',
   '/settings': 'Settings | GoldLedger',
 };
@@ -34,7 +32,7 @@ const NAV_PATHS = {
   overview: '/dashboard',
   records: '/records',
   workers: '/workers',
-  analysis: '/analysis',
+  'weekly-expenses': '/weekly-expenses',
   settings: '/settings',
 };
 
@@ -143,7 +141,6 @@ export default function App() {
       '/dashboard',
       '/records',
       '/workers',
-      '/analysis',
       '/weekly-expenses',
       '/settings',
     ];
@@ -151,6 +148,10 @@ export default function App() {
     if (isLoadingAuth || authError) return;
     if (currentPath === '/accounts') {
       navigate(currentUser ? '/settings' : '/login', true);
+      return;
+    }
+    if (currentPath === '/analysis') {
+      navigate(currentUser ? '/weekly-expenses' : '/login', true);
       return;
     }
     if (!ROUTES[currentPath]) {
@@ -241,8 +242,6 @@ export default function App() {
     ? 'Records'
     : currentPath === '/workers'
     ? 'Workers'
-    : currentPath === '/analysis'
-    ? 'Analysis'
     : currentPath === '/weekly-expenses'
     ? 'Weekly Expenses'
     : currentPath === '/settings'
@@ -269,9 +268,7 @@ export default function App() {
             <Records isAdmin={currentUser.role === 'admin'} />
           ) : activeNav === 'workers' ? (
             <Workers />
-          ) : activeNav === 'analysis' ? (
-            <Analysis />
-          ) : currentPath === '/weekly-expenses' ? (
+          ) : activeNav === 'weekly-expenses' ? (
             <WeeklyExpenses />
           ) : activeNav === 'settings' ? (
             <Settings isAdmin={currentUser.role === 'admin'} />
