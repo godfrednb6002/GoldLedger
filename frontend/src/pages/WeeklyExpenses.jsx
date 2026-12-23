@@ -4,8 +4,14 @@ import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
 const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DEFAULT_CAPITAL = 0;
-const PRICE_PER_GRAM = 112.5;
-const EMPTY_ENTRY = { weight: 0, chopOwed: 0, tips: 0, others: 0 };
+const EMPTY_TOTALS = {
+  weight: 0,
+  amountPaid: 0,
+  chopOwed: 0,
+  tips: 0,
+  others: 0,
+  overallTotal: 0,
+};
 
 const getWeekStart = () => {
   const date = new Date();
@@ -28,7 +34,7 @@ const formatNumber = (value) => {
 
 const parseNumber = (value) => {
   const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? number : 0;
+  return Number.isFinite(number) ? number : 0;
 };
 
 export default function WeeklyExpenses() {
@@ -36,7 +42,11 @@ export default function WeeklyExpenses() {
   const [todayIndex] = useState(() => (new Date().getDay() + 6) % 7);
   const [weekStart] = useState(() => weekKeyFor(getWeekStart()));
   const [capital, setCapital] = useState(() => parseNumber(settings?.capital ?? DEFAULT_CAPITAL));
-  const [entries, setEntries] = useState({});
+  const [rows, setRows] = useState([]);
+  const [totals, setTotals] = useState(EMPTY_TOTALS);
+  const [finalAmd, setFinalAmd] = useState(() => parseNumber(settings?.capital ?? DEFAULT_CAPITAL));
+  const [grandTotal, setGrandTotal] = useState(0);
+  const [capitalPlusTips, setCapitalPlusTips] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -44,21 +54,36 @@ export default function WeeklyExpenses() {
     let active = true;
     const loadEntries = async () => {
       try {
-        const result = await apiRequest(`/api/weekly-expenses/${weekStart}`);
+        const result = await apiRequest(
+          `/api/weekly-expenses/${weekStart}?throughDay=${todayIndex}`
+        );
         if (!active) return;
-        const loadedEntries = {};
-        for (const entry of result.entries || []) {
-          loadedEntries[entry.dayIndex] = {
-            weight: parseNumber(entry.weight),
-            chopOwed: parseNumber(entry.chopOwed),
-            tips: parseNumber(entry.tips),
-            others: parseNumber(entry.others),
-          };
-        }
-        setEntries(loadedEntries);
+        const loadedEntries = (result.entries || []).map((entry) => ({
+          dayIndex: parseNumber(entry.dayIndex),
+          label: DAY_LABELS[entry.dayIndex] || '',
+          weight: parseNumber(entry.weight),
+          amountPaid: parseNumber(entry.amountPaid),
+          chopOwed: parseNumber(entry.chopOwed),
+          tips: parseNumber(entry.tips),
+          others: parseNumber(entry.others),
+          overallTotal: parseNumber(entry.overallTotal),
+          amd: parseNumber(entry.amd),
+        }));
+        setRows(loadedEntries);
+        setTotals({
+          weight: parseNumber(result.totals?.weight),
+          amountPaid: parseNumber(result.totals?.amountPaid),
+          chopOwed: parseNumber(result.totals?.chopOwed),
+          tips: parseNumber(result.totals?.tips),
+          others: parseNumber(result.totals?.others),
+          overallTotal: parseNumber(result.totals?.overallTotal),
+        });
         if (result.capital !== null && result.capital !== undefined) {
           setCapital(parseNumber(result.capital));
         }
+        setFinalAmd(parseNumber(result.finalAmd ?? result.capital));
+        setGrandTotal(parseNumber(result.grandTotal));
+        setCapitalPlusTips(parseNumber(result.capitalPlusTips));
         setError('');
       } catch (loadError) {
         if (active) setError(`Could not load weekly expenses: ${loadError.message}`);
@@ -70,48 +95,7 @@ export default function WeeklyExpenses() {
     return () => {
       active = false;
     };
-  }, [weekStart]);
-
-  const visibleDays = DAY_LABELS.slice(0, todayIndex + 1);
-
-  let runningBalance = capital;
-  const rows = visibleDays.map((label, index) => {
-    const entry = entries[index] || EMPTY_ENTRY;
-    const weight = parseNumber(entry.weight);
-    const amountPaid = Math.floor(weight * PRICE_PER_GRAM);
-    const chopOwed = parseNumber(entry.chopOwed);
-    const tips = parseNumber(entry.tips);
-    const others = parseNumber(entry.others);
-    const overallTotal = amountPaid + chopOwed + others;
-    runningBalance = runningBalance - overallTotal + tips;
-    return {
-      index,
-      label,
-      weight,
-      amountPaid,
-      chopOwed,
-      tips,
-      others,
-      overallTotal,
-      amd: runningBalance,
-    };
-  });
-
-  const totals = rows.reduce(
-    (sum, row) => ({
-      weight: sum.weight + row.weight,
-      amountPaid: sum.amountPaid + row.amountPaid,
-      chopOwed: sum.chopOwed + row.chopOwed,
-      tips: sum.tips + row.tips,
-      others: sum.others + row.others,
-      overallTotal: sum.overallTotal + row.overallTotal,
-    }),
-    { weight: 0, amountPaid: 0, chopOwed: 0, tips: 0, others: 0, overallTotal: 0 }
-  );
-
-  const finalAmd = rows.length > 0 ? rows[rows.length - 1].amd : capital;
-  const grandTotal = totals.overallTotal + finalAmd;
-  const capitalPlusTips = capital + totals.tips;
+  }, [weekStart, todayIndex]);
 
   return (
     <main className="dashboard-content">
@@ -145,7 +129,7 @@ export default function WeeklyExpenses() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.label}>
+                <tr key={row.dayIndex}>
                   <td className="weekly-day-cell">{row.label}</td>
                   <td>{formatNumber(row.weight)}</td>
                   <td>{formatNumber(row.amountPaid)}</td>

@@ -515,23 +515,35 @@ test('other records can be created without a worker while worker records require
   assert.equal(payoutResponse.status, 400);
 });
 
-test('weekly expense entries are loaded from and saved to the database', async (t) => {
+test('weekly expenses are calculated from database records and saved entries remain supported', async (t) => {
   const pool = createFakePool();
   const baseQuery = pool.query.bind(pool);
   let savedEntry = null;
   pool.query = async (sql, values) => {
-    if (sql.includes('FROM weekly_expense_weeks')) {
+    if (sql.includes('FROM workspace_settings s')) {
       return { rows: [{ capital: '500000.00' }] };
     }
-    if (sql.includes('FROM weekly_expense_entries')) {
+    if (sql.includes('FROM weekly_expense_daily_totals')) {
+      assert.deepEqual(values, ['00000000-0000-4000-8000-000000000001', '2026-01-05']);
       return {
-        rows: [{
-          day_index: 0,
-          weight_g: '465.6667',
-          chop_owed: '100.00',
-          tips: '23.00',
-          others: '5.00',
-        }],
+        rows: [
+          {
+            day_index: 0,
+            weight_g: '465.6667',
+            amount_paid: '52387.00',
+            chop_owed: '100.00',
+            tips: '23.00',
+            others: '5.00',
+          },
+          {
+            day_index: 1,
+            weight_g: '440.0000',
+            amount_paid: '49500.00',
+            chop_owed: '-20.00',
+            tips: '10.00',
+            others: '0.00',
+          },
+        ],
       };
     }
     if (sql.includes('INSERT INTO weekly_expense_weeks')) {
@@ -552,14 +564,36 @@ test('weekly expense entries are loaded from and saved to the database', async (
   const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
 
-  const getResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05`, {
+  const getResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05?throughDay=1`, {
     headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(getResponse.status, 200);
   const loaded = await getResponse.json();
   assert.equal(loaded.capital, 500000);
+  assert.equal(loaded.throughDay, 1);
+  assert.equal(loaded.entries.length, 2);
   assert.equal(loaded.entries[0].weight, 465.6667);
+  assert.equal(loaded.entries[0].amountPaid, 52387);
   assert.equal(loaded.entries[0].tips, 23);
+  assert.equal(loaded.entries[0].overallTotal, 52492);
+  assert.equal(loaded.entries[0].amd, 447531);
+  assert.equal(loaded.entries[1].chopOwed, -20);
+  assert.equal(loaded.entries[1].overallTotal, 49480);
+  assert.equal(loaded.totals.weight, 905.6667);
+  assert.equal(loaded.totals.amountPaid, 101887);
+  assert.equal(loaded.totals.chopOwed, 80);
+  assert.equal(loaded.totals.tips, 33);
+  assert.equal(loaded.totals.others, 5);
+  assert.equal(loaded.totals.overallTotal, 101972);
+  assert.equal(loaded.finalAmd, 398061);
+  assert.equal(loaded.grandTotal, 500033);
+  assert.equal(loaded.capitalPlusTips, 500033);
+
+  const invalidDayResponse = await fetch(
+    `${baseUrl}/api/weekly-expenses/2026-01-05?throughDay=9`,
+    { headers: adminHeaders(adminToken, adminCookie) }
+  );
+  assert.equal(invalidDayResponse.status, 400);
 
   const putResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05/1`, {
     method: 'PUT',

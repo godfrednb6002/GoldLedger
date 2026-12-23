@@ -1532,31 +1532,96 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     if (!isValidDateOnly(weekStart)) {
       return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid week start date.');
     }
+    const rawThroughDay = request.query.throughDay;
+    const parsedThroughDay = rawThroughDay === undefined ? null : Number(rawThroughDay);
+    if (
+      parsedThroughDay !== null &&
+      (!Number.isInteger(parsedThroughDay) || parsedThroughDay < 0 || parsedThroughDay > 6)
+    ) {
+      return sendError(response, 400, 'INVALID_INPUT', 'throughDay must be an integer from 0 to 6.');
+    }
+    const weekStartDate = new Date(`${weekStart}T00:00:00Z`);
+    const todayStartDate = new Date();
+    const todayStartUtc = Date.UTC(
+      todayStartDate.getUTCFullYear(),
+      todayStartDate.getUTCMonth(),
+      todayStartDate.getUTCDate()
+    );
+    const currentDayIndex = Math.floor(
+      (todayStartUtc - weekStartDate.getTime()) / (24 * 60 * 60 * 1000)
+    );
+    const throughDay = parsedThroughDay ?? Math.min(6, Math.max(0, currentDayIndex));
+
     try {
-      const [weekResult, entriesResult] = await Promise.all([
+      const [settingsResult, dailyResult] = await Promise.all([
         pool.query(
-          `SELECT capital FROM weekly_expense_weeks
-           WHERE workspace_id = $1 AND week_start = $2`,
-          [WORKSPACE_ID, weekStart]
+          `SELECT s.capital
+           FROM workspace_settings s
+           WHERE s.workspace_id = $1`,
+          [WORKSPACE_ID]
         ),
         pool.query(
-          `SELECT day_index, weight_g, chop_owed, tips, others
-           FROM weekly_expense_entries
-           WHERE workspace_id = $1 AND week_start = $2
-           ORDER BY day_index`,
+          `SELECT day_index, weight_g, amount_paid, chop_owed, tips, others
+           FROM weekly_expense_daily_totals($1, $2)`,
           [WORKSPACE_ID, weekStart]
         ),
       ]);
+
+      const capital = Number(settingsResult.rows[0]?.capital ?? 0);
+      const dailyByDay = new Map(
+        dailyResult.rows.map((row) => [Number(row.day_index), row])
+      );
+      const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+      const roundWeight = (value) => Math.round(Number(value) * 10000) / 10000;
+      const entries = [];
+      const totals = {
+        weight: 0,
+        amountPaid: 0,
+        chopOwed: 0,
+        tips: 0,
+        others: 0,
+        overallTotal: 0,
+      };
+      let runningBalance = capital;
+
+      for (let dayIndex = 0; dayIndex <= throughDay; dayIndex += 1) {
+        const row = dailyByDay.get(dayIndex);
+        const weight = roundWeight(row?.weight_g ?? 0);
+        const amountPaid = roundMoney(row?.amount_paid ?? 0);
+        const chopOwed = roundMoney(row?.chop_owed ?? 0);
+        const tips = roundMoney(row?.tips ?? 0);
+        const others = roundMoney(row?.others ?? 0);
+        const overallTotal = roundMoney(amountPaid + chopOwed + others);
+        runningBalance = roundMoney(runningBalance - overallTotal + tips);
+
+        entries.push({
+          dayIndex,
+          weight,
+          amountPaid,
+          chopOwed,
+          tips,
+          others,
+          overallTotal,
+          amd: runningBalance,
+        });
+        totals.weight = roundWeight(totals.weight + weight);
+        totals.amountPaid = roundMoney(totals.amountPaid + amountPaid);
+        totals.chopOwed = roundMoney(totals.chopOwed + chopOwed);
+        totals.tips = roundMoney(totals.tips + tips);
+        totals.others = roundMoney(totals.others + others);
+        totals.overallTotal = roundMoney(totals.overallTotal + overallTotal);
+      }
+
+      const finalAmd = runningBalance;
       response.json({
         weekStart,
-        capital: weekResult.rows[0] ? Number(weekResult.rows[0].capital) : null,
-        entries: entriesResult.rows.map((row) => ({
-          dayIndex: row.day_index,
-          weight: Number(row.weight_g),
-          chopOwed: Number(row.chop_owed),
-          tips: Number(row.tips),
-          others: Number(row.others),
-        })),
+        capital,
+        throughDay,
+        entries,
+        totals,
+        finalAmd,
+        grandTotal: roundMoney(totals.overallTotal + finalAmd),
+        capitalPlusTips: roundMoney(capital + totals.tips),
       });
     } catch (error) {
       next(error);
