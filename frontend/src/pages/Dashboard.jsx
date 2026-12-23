@@ -5,7 +5,7 @@ import TopCustomers from '../components/TopCustomers.jsx';
 import OrdersPanel from '../components/OrdersPanel.jsx';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
-export default function Dashboard({ searchQuery, onSearchChange }) {
+export default function Dashboard({ searchQuery, onSearchChange, onNavigate }) {
   const { settings } = useWorkspaceData();
   const [weightUnit, setWeightUnit] = useState('g');
 
@@ -15,7 +15,11 @@ export default function Dashboard({ searchQuery, onSearchChange }) {
 
   return (
     <main className="dashboard-content">
-      <KpiGrid weightUnit={weightUnit} onWeightUnitChange={setWeightUnit} />
+      <KpiGrid
+        weightUnit={weightUnit}
+        onWeightUnitChange={setWeightUnit}
+        onNavigate={onNavigate}
+      />
 
       <div className="lower-grid">
         <div className="left-column">

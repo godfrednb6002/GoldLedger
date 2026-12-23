@@ -107,7 +107,7 @@ export default function Records({ isAdmin }) {
     const matchesQuery =
       normalizedQuery === '' ||
       record.id.toLowerCase().includes(normalizedQuery) ||
-      record.worker.toLowerCase().includes(normalizedQuery);
+      (record.worker || '').toLowerCase().includes(normalizedQuery);
     return matchesCategory && matchesQuery;
   });
 
@@ -232,7 +232,7 @@ export default function Records({ isAdmin }) {
     ? Math.max(
         0,
         records.reduce((total, record) => {
-          if (record.worker.toLowerCase() !== selectedWorkerName.toLowerCase()) return total;
+          if ((record.worker || '').toLowerCase() !== selectedWorkerName.toLowerCase()) return total;
           const amount = parseGhsAmount(record.amountPaid ?? record.tips);
           if (record.category === 'chops') return total + amount;
           if (record.category === 'chops-paid') return total - amount;
@@ -270,7 +270,7 @@ export default function Records({ isAdmin }) {
 
   const handleAddRecord = async (e) => {
     e.preventDefault();
-    if (!workerName.trim() || !selectedType) return;
+    if ((selectedType !== 'other' && !workerName.trim()) || !selectedType) return;
 
     const numericWeightValue = parseFloat(weightInput) || 0;
     const weightLbs =
@@ -305,7 +305,7 @@ export default function Records({ isAdmin }) {
     setIsSavingRecord(true);
     try {
       await createRecord({
-        workerName: workerName.trim(),
+        ...(selectedType === 'other' ? {} : { workerName: workerName.trim() }),
         category: selectedType,
         ...(selectedType === 'payout'
           ? {
@@ -478,7 +478,7 @@ export default function Records({ isAdmin }) {
                         return (
                           <tr key={record.id}>
                             <td>{record.displayId || record.id}</td>
-                            <td>{record.worker}</td>
+                            <td>{record.worker || '-'}</td>
                             <td>{formatWeight(record.weightLbs)}</td>
                             <td>
                               <div className="record-category-stack">
@@ -598,6 +598,7 @@ export default function Records({ isAdmin }) {
             </div>
 
             <form className="modal-form" onSubmit={handleAddRecord}>
+              {selectedType !== 'other' && (
               <div className="modal-field modal-field--worker">
                 <div className="modal-field-top">
                   <span>Worker&apos;s Name</span>
@@ -677,6 +678,7 @@ export default function Records({ isAdmin }) {
                   </div>
                 )}
               </div>
+              )}
 
               {selectedType === 'payout' && (
                 <label className="modal-field">

@@ -83,6 +83,12 @@ const publicUser = (user) => ({
 const validateAmount = (value) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const isValidDateOnly = (value) =>
+  typeof value === 'string' &&
+  DATE_ONLY_PATTERN.test(value) &&
+  !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime());
+
 const csvCell = (value) => {
   let text = String(value ?? '');
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
@@ -730,7 +736,8 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
             typeof proposed.shopName !== 'string' ||
             !['GHS', 'USD'].includes(proposed.currencyCode) ||
             !['lbs', 'g'].includes(proposed.defaultWeightUnit) ||
-            !validateAmount(proposed.defaultPricePerPound)
+            !validateAmount(proposed.defaultPricePerPound) ||
+            !validateAmount(proposed.capital ?? 0)
           ) {
             await client.query('ROLLBACK');
             return sendError(response, 500, 'INVALID_CONFLICT_DATA', 'The proposed settings cannot be applied.');
@@ -742,9 +749,15 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           await client.query(
             `UPDATE workspace_settings
              SET currency_code = $1, default_weight_unit = $2,
-                 default_price_per_pound = $3, updated_at = now()
-             WHERE workspace_id = $4`,
-            [proposed.currencyCode, proposed.defaultWeightUnit, proposed.defaultPricePerPound, WORKSPACE_ID]
+                 default_price_per_pound = $3, capital = $4, updated_at = now()
+             WHERE workspace_id = $5`,
+            [
+              proposed.currencyCode,
+              proposed.defaultWeightUnit,
+              proposed.defaultPricePerPound,
+              proposed.capital ?? 0,
+              WORKSPACE_ID,
+            ]
           );
         } else if (conflict.entity_type === 'worker_status') {
           const { status } = conflict.proposed_value;
@@ -791,7 +804,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     try {
       const result = await pool.query(
         `SELECT w.name AS shop_name, s.currency_code, s.default_weight_unit,
-          s.default_price_per_pound, s.updated_at
+          s.default_price_per_pound, s.capital, s.updated_at
          FROM workspaces w
          JOIN workspace_settings s ON s.workspace_id = w.workspace_id
          WHERE w.workspace_id = $1`,
@@ -809,6 +822,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       currencyCode,
       defaultWeightUnit,
       defaultPricePerPound,
+      capital,
       baseVersion,
       operationId,
     } = request.body || {};
@@ -820,6 +834,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       !['GHS', 'USD'].includes(currencyCode) ||
       !['lbs', 'g'].includes(defaultWeightUnit) ||
       !validateAmount(defaultPricePerPound) ||
+      !validateAmount(capital) ||
       (baseVersion !== undefined && (!parsedBaseVersion || !UUID_PATTERN.test(operationId || '')))
     ) {
       return sendError(response, 400, 'INVALID_INPUT', 'One or more settings values are invalid.');
@@ -830,7 +845,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       await client.query('BEGIN');
       const current = await client.query(
         `SELECT w.name AS shop_name, s.currency_code, s.default_weight_unit,
-           s.default_price_per_pound, s.updated_at
+           s.default_price_per_pound, s.capital, s.updated_at
          FROM workspaces w
          JOIN workspace_settings s ON s.workspace_id = w.workspace_id
          WHERE w.workspace_id = $1
@@ -847,7 +862,8 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
         currentSettings.shop_name === shopName.trim() &&
         currentSettings.currency_code.trim() === currencyCode &&
         currentSettings.default_weight_unit === defaultWeightUnit &&
-        Number(currentSettings.default_price_per_pound) === defaultPricePerPound;
+        Number(currentSettings.default_price_per_pound) === defaultPricePerPound &&
+        Number(currentSettings.capital) === capital;
       if (
         parsedBaseVersion &&
         currentSettings.updated_at.getTime() !== parsedBaseVersion.getTime() &&
@@ -862,12 +878,14 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
             currencyCode,
             defaultWeightUnit,
             defaultPricePerPound,
+            capital,
           },
           serverValue: {
             shopName: currentSettings.shop_name,
             currencyCode: currentSettings.currency_code.trim(),
             defaultWeightUnit: currentSettings.default_weight_unit,
             defaultPricePerPound: Number(currentSettings.default_price_per_pound),
+            capital: Number(currentSettings.capital),
           },
           baseVersion: parsedBaseVersion,
           serverVersion: currentSettings.updated_at,
@@ -890,10 +908,10 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       const result = await client.query(
         `UPDATE workspace_settings
          SET currency_code = $1, default_weight_unit = $2,
-             default_price_per_pound = $3, updated_at = now()
-         WHERE workspace_id = $4
-         RETURNING currency_code, default_weight_unit, default_price_per_pound, updated_at`,
-        [currencyCode, defaultWeightUnit, defaultPricePerPound, WORKSPACE_ID]
+             default_price_per_pound = $3, capital = $4, updated_at = now()
+         WHERE workspace_id = $5
+         RETURNING currency_code, default_weight_unit, default_price_per_pound, capital, updated_at`,
+        [currencyCode, defaultWeightUnit, defaultPricePerPound, capital, WORKSPACE_ID]
       );
       await client.query('COMMIT');
       response.json({
@@ -1257,7 +1275,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
             '{}'::jsonb
           ) AS amounts
          FROM records r
-         JOIN workers w ON w.worker_id = r.worker_id
+         LEFT JOIN workers w ON w.worker_id = r.worker_id
          LEFT JOIN record_weights rw ON rw.record_id = r.record_id
          LEFT JOIN record_prices rp ON rp.record_id = r.record_id
          WHERE r.workspace_id = $1
@@ -1270,7 +1288,9 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           id: row.record_id,
           category: row.category_code,
           happenedAt: row.happened_at,
-          worker: { id: row.worker_id, name: row.worker_name },
+          worker: row.worker_id
+            ? { id: row.worker_id, name: row.worker_name }
+            : null,
           weightLbs: row.weight_lbs === null ? null : Number(row.weight_lbs),
           pricePerPound: row.price_per_pound === null ? null : Number(row.price_per_pound),
           amounts: row.amounts,
@@ -1294,9 +1314,10 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       purpose,
     } = request.body || {};
     const normalizedPurpose = typeof purpose === 'string' ? purpose.trim() : '';
+    const normalizedWorkerId = category === 'other' ? null : workerId;
     if (
       (id !== undefined && !UUID_PATTERN.test(id)) ||
-      !UUID_PATTERN.test(workerId || '') ||
+      (category !== 'other' && !UUID_PATTERN.test(workerId || '')) ||
       !Object.hasOwn(CATEGORY_AMOUNT_TYPES, category) ||
       !amounts ||
       typeof amounts !== 'object' ||
@@ -1343,7 +1364,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
            ) VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (record_id) DO NOTHING
            RETURNING record_id, happened_at`,
-          [id, WORKSPACE_ID, workerId, category, occurredAt, request.user.user_id, recordPurpose]
+          [id, WORKSPACE_ID, normalizedWorkerId, category, occurredAt, request.user.user_id, recordPurpose]
         );
         record = inserted.rows[0];
         if (!record) {
@@ -1363,7 +1384,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           `INSERT INTO records (workspace_id, worker_id, category_code, happened_at, created_by_user_id, purpose)
            VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING record_id, happened_at`,
-          [WORKSPACE_ID, workerId, category, occurredAt, request.user.user_id, recordPurpose]
+          [WORKSPACE_ID, normalizedWorkerId, category, occurredAt, request.user.user_id, recordPurpose]
         );
         record = inserted.rows[0];
       }
@@ -1389,7 +1410,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       response.status(created ? 201 : 200).json({
         record: {
           id: record.record_id,
-          workerId,
+          workerId: normalizedWorkerId,
           category,
           happenedAt: record.happened_at,
           weightLbs: category === 'payout' ? weightLbs : null,
@@ -1480,7 +1501,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
             '{}'::jsonb
           ) AS amounts
          FROM records r
-         JOIN workers w ON w.worker_id = r.worker_id
+         LEFT JOIN workers w ON w.worker_id = r.worker_id
          LEFT JOIN record_weights rw ON rw.record_id = r.record_id
          LEFT JOIN record_prices rp ON rp.record_id = r.record_id
          WHERE r.workspace_id = $1
@@ -1493,7 +1514,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
         ['Record ID', 'Worker', 'Category', `Weight (${weightUnit})`, 'Price per pound (GHS)', 'Amounts (GHS)', 'Date & Time'],
         result.rows.map((row) => [
           row.record_id,
-          row.worker_name,
+          row.worker_name ?? '',
           row.category_code,
           toExportWeight(row.weight_lbs),
           row.price_per_pound ?? '',
@@ -1501,6 +1522,122 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           row.happened_at.toISOString(),
         ])
       );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/weekly-expenses/:weekStart', authenticate, requireApproved, async (request, response, next) => {
+    const { weekStart } = request.params;
+    if (!isValidDateOnly(weekStart)) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid week start date.');
+    }
+    try {
+      const [weekResult, entriesResult] = await Promise.all([
+        pool.query(
+          `SELECT capital FROM weekly_expense_weeks
+           WHERE workspace_id = $1 AND week_start = $2`,
+          [WORKSPACE_ID, weekStart]
+        ),
+        pool.query(
+          `SELECT day_index, weight_g, chop_owed, tips, others
+           FROM weekly_expense_entries
+           WHERE workspace_id = $1 AND week_start = $2
+           ORDER BY day_index`,
+          [WORKSPACE_ID, weekStart]
+        ),
+      ]);
+      response.json({
+        weekStart,
+        capital: weekResult.rows[0] ? Number(weekResult.rows[0].capital) : null,
+        entries: entriesResult.rows.map((row) => ({
+          dayIndex: row.day_index,
+          weight: Number(row.weight_g),
+          chopOwed: Number(row.chop_owed),
+          tips: Number(row.tips),
+          others: Number(row.others),
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.put('/api/weekly-expenses/:weekStart/capital', authenticate, requireApproved, async (request, response, next) => {
+    const { weekStart } = request.params;
+    const { capital } = request.body || {};
+    if (!isValidDateOnly(weekStart) || !validateAmount(capital)) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid week start date and capital.');
+    }
+    try {
+      const result = await pool.query(
+        `INSERT INTO weekly_expense_weeks (
+           workspace_id, week_start, capital, updated_by_user_id
+         ) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (workspace_id, week_start) DO UPDATE
+           SET capital = EXCLUDED.capital,
+               updated_by_user_id = EXCLUDED.updated_by_user_id,
+               updated_at = now()
+         RETURNING capital`,
+        [WORKSPACE_ID, weekStart, capital, request.user.user_id]
+      );
+      response.json({ capital: Number(result.rows[0].capital) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.put('/api/weekly-expenses/:weekStart/:dayIndex', authenticate, requireApproved, async (request, response, next) => {
+    const { weekStart, dayIndex } = request.params;
+    const { weight, chopOwed, tips, others } = request.body || {};
+    const parsedDayIndex = Number(dayIndex);
+    if (
+      !isValidDateOnly(weekStart) ||
+      !Number.isInteger(parsedDayIndex) ||
+      parsedDayIndex < 0 ||
+      parsedDayIndex > 6 ||
+      !validateAmount(weight) ||
+      !validateAmount(chopOwed) ||
+      !validateAmount(tips) ||
+      !validateAmount(others)
+    ) {
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide valid entry details.');
+    }
+    try {
+      const result = await pool.query(
+        `INSERT INTO weekly_expense_entries (
+           workspace_id, week_start, day_index, weight_g, chop_owed, tips, others,
+           updated_by_user_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (workspace_id, week_start, day_index) DO UPDATE
+           SET weight_g = EXCLUDED.weight_g,
+               chop_owed = EXCLUDED.chop_owed,
+               tips = EXCLUDED.tips,
+               others = EXCLUDED.others,
+               updated_by_user_id = EXCLUDED.updated_by_user_id,
+               updated_at = now()
+         RETURNING day_index, weight_g, chop_owed, tips, others`,
+        [
+          WORKSPACE_ID,
+          weekStart,
+          parsedDayIndex,
+          weight,
+          chopOwed,
+          tips,
+          others,
+          request.user.user_id,
+        ]
+      );
+      const row = result.rows[0];
+      response.json({
+        entry: {
+          dayIndex: row.day_index,
+          weight: Number(row.weight_g),
+          chopOwed: Number(row.chop_owed),
+          tips: Number(row.tips),
+          others: Number(row.others),
+        },
+      });
     } catch (error) {
       next(error);
     }

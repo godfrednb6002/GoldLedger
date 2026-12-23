@@ -17,7 +17,12 @@ export const checkApiHealth = async () => {
 };
 
 export const apiRequest = async (path, options = {}) => {
-  const sessionResult = await authClient.getSession();
+  let sessionResult;
+  try {
+    sessionResult = await authClient.getSession();
+  } catch (error) {
+    sessionResult = { data: null, error };
+  }
 
   const token = sessionResult.error ? null : sessionResult.data?.session?.token;
   const response = await fetch(new URL(path, API_BASE_URL), {

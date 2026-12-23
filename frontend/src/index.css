@@ -23,6 +23,12 @@
   --accent-rgb: 132, 204, 22;
 }
 
+@media (min-width: 1024px) and (max-width: 1600px) {
+  html {
+    zoom: 0.8;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -421,6 +427,36 @@ button {
   background-color: var(--accent);
   border-color: var(--accent);
   color: var(--text-dark);
+}
+
+.kpi-card--capital {
+  background-color: #1f6feb;
+  border-color: #1f6feb;
+  color: var(--text-primary);
+}
+
+.kpi-card--capital .kpi-title,
+.kpi-card--capital .kpi-delta {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.kpi-card--capital .kpi-value {
+  font-weight: 800;
+}
+
+.kpi-card--remaining {
+  background-color: #0f766e;
+  border-color: #0f766e;
+  color: var(--text-primary);
+}
+
+.kpi-card--remaining .kpi-title,
+.kpi-card--remaining .kpi-delta {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.kpi-card--remaining .kpi-value {
+  font-weight: 800;
 }
 
 .kpi-header {
@@ -1817,22 +1853,57 @@ button {
 }
 
 /* Settings */
-.settings-panel {
-  padding: 24px;
-  max-width: 620px;
+.settings-page {
+  width: 100%;
+}
+
+.settings-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-  margin-top: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+  grid-template-areas:
+    'general account'
+    'general data';
+  align-items: start;
+  gap: 16px;
 }
 
-.settings-section {
+.settings-form > .auth-notice {
+  grid-column: 1 / -1;
+}
+
+.settings-card {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding: 24px;
+}
+
+.settings-card--general {
+  grid-area: general;
+}
+
+.settings-card--account {
+  grid-area: account;
+}
+
+.settings-card--data {
+  grid-area: data;
+}
+
+@media (max-width: 900px) {
+  .settings-form {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'account'
+      'general'
+      'data';
+  }
 }
 
 .settings-section-title {
@@ -1875,6 +1946,81 @@ button {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.settings-card--accounts {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.settings-card--accounts .accounts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.accounts-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accounts-toggle-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-card--accounts .settings-section-title {
+  display: block;
+  margin: 0;
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.accounts-toggle .accounts-subtitle {
+  display: block;
+  margin-top: 7px;
+}
+
+.accounts-toggle-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: transform 0.2s ease;
+}
+
+.accounts-toggle[aria-expanded='true'] .accounts-toggle-icon {
+  transform: rotate(180deg);
+}
+
+.accounts-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.accounts-search-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.accounts-search-wrap .search-icon {
+  left: 12px;
+}
+
+.accounts-search-input {
+  width: 240px;
 }
 
 .modal-field input[type='file'] {
@@ -3011,6 +3157,153 @@ button {
 
 .analysis-kpi-grid {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+/* Weekly Expenses */
+.weekly-expenses-panel {
+  gap: 20px;
+}
+
+.weekly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, var(--accent), #a3e635);
+  color: var(--text-dark);
+  border-radius: var(--radius-inner);
+  padding: 18px 22px;
+}
+
+.weekly-banner-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.weekly-status {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(13, 13, 13, 0.7);
+}
+
+.weekly-capital-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.weekly-capital-value {
+  min-width: 120px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(13, 13, 13, 0.25);
+  background-color: rgba(13, 13, 13, 0.08);
+  color: var(--text-dark);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-table-wrap {
+  overflow-x: auto;
+}
+
+.weekly-table {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.weekly-table th {
+  text-align: left;
+  padding: 12px 10px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.weekly-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.weekly-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.weekly-day-cell {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--accent) !important;
+}
+
+.weekly-calculated-cell {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary) !important;
+}
+
+.weekly-amd-cell {
+  color: var(--text-primary) !important;
+  font-weight: 600;
+}
+
+.weekly-total-row td {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: none !important;
+  padding-top: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-reconciliation {
+  margin-left: auto;
+  width: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--radius-inner);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-card-inner);
+}
+
+.weekly-reconciliation-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+}
+
+.weekly-reconciliation-row strong {
+  font-size: 18px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-reconciliation-row--check {
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.weekly-reconciliation-row--check strong {
+  color: var(--accent);
 }
 
 @media (max-width: 680px) {

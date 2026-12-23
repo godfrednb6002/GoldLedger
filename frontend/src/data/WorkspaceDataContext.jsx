@@ -64,6 +64,7 @@ const mapSettings = (settings) => settings && ({
   currency: (settings.currency_code ?? settings.currencyCode ?? 'GHS').trim(),
   weightUnit: settings.default_weight_unit ?? settings.defaultWeightUnit ?? 'g',
   pricePerPound: Number(settings.default_price_per_pound ?? settings.defaultPricePerPound ?? 0),
+  capital: Number(settings.capital ?? 0),
   updatedAt: settings.updated_at ?? settings.updatedAt ?? null,
 });
 
@@ -88,8 +89,8 @@ const mapRecord = (record) => {
   return {
     ...record,
     displayId: `#${String(record.id).slice(0, 8)}`,
-    workerId: record.worker?.id ?? record.workerId,
-    worker: record.worker?.name ?? record.workerName ?? record.worker,
+    workerId: record.worker?.id ?? record.workerId ?? null,
+    worker: record.worker?.name ?? record.workerName ?? record.worker ?? '',
     happenedAt,
     dateTime: formatDateTime(happenedAt),
     amounts,
@@ -517,21 +518,25 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
   }, [commitMutation, user.id, user.role, userId]);
 
   const createRecord = useCallback(async (recordInput) => {
-    let worker = dataRef.current.workers.find(
-      (item) => item.name.toLowerCase() === recordInput.workerName.trim().toLowerCase()
-    );
-    if (!worker) {
-      worker = await createWorkerInternal({
-        name: recordInput.workerName,
-        initialWeightLbs: 0,
-        initialChopBalance: 0,
-      });
+    const requiresWorker = recordInput.category !== 'other';
+    let worker = null;
+    if (requiresWorker) {
+      worker = dataRef.current.workers.find(
+        (item) => item.name.toLowerCase() === recordInput.workerName.trim().toLowerCase()
+      );
+      if (!worker) {
+        worker = await createWorkerInternal({
+          name: recordInput.workerName,
+          initialWeightLbs: 0,
+          initialChopBalance: 0,
+        });
+      }
     }
     const id = newId();
     const happenedAt = recordInput.happenedAt || new Date().toISOString();
     const record = mapRecord({
       id,
-      worker: { id: worker.id, name: worker.name },
+      worker: worker ? { id: worker.id, name: worker.name } : null,
       category: recordInput.category,
       happenedAt,
       weightLbs: recordInput.weightLbs ?? null,
@@ -552,7 +557,7 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
       method: 'POST',
       body: {
         id,
-        workerId: worker.id,
+        ...(worker ? { workerId: worker.id } : {}),
         category: record.category,
         happenedAt,
         weightLbs: record.weightLbs,
@@ -560,7 +565,9 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
         amounts: record.amounts,
         ...(record.purpose ? { purpose: record.purpose } : {}),
       },
-      label: `Add ${record.category} record for ${worker.name}`,
+      label: worker
+        ? `Add ${record.category} record for ${worker.name}`
+        : `Add ${record.category} record`,
       status: 'pending',
       createdAt: Date.now(),
     };
@@ -662,6 +669,7 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
       ...settingsInput,
       shopName: settingsInput.shopName.trim(),
       pricePerPound: Number(settingsInput.pricePerPound),
+      capital: Number(settingsInput.capital),
     };
     const mutation = {
       ...(existing || {}),
@@ -675,6 +683,7 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
         currencyCode: settings.currency,
         defaultWeightUnit: settings.weightUnit,
         defaultPricePerPound: settings.pricePerPound,
+        capital: settings.capital,
         baseVersion: existing?.body.baseVersion || current?.updatedAt,
         operationId: mutationId,
       },

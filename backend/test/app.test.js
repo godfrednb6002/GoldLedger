@@ -97,6 +97,7 @@ const createFakePool = () => ({
           currency_code: 'GHS',
           default_weight_unit: 'lbs',
           default_price_per_pound: '1030.00',
+          capital: '0.00',
         }],
       };
     }
@@ -473,6 +474,109 @@ test('record create retries are idempotent and do not duplicate amounts', async 
   assert.equal((await createRequest()).status, 201);
   assert.equal((await createRequest()).status, 200);
   assert.deepEqual(writes, { records: 1, weights: 1, prices: 1, amounts: 1 });
+});
+
+test('other records can be created without a worker while worker records require one', async (t) => {
+  const { pool } = createRecordMutationPool();
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
+  t.after(() => server.close());
+
+  const otherResponse = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: {
+      ...adminHeaders(adminToken, adminCookie),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      id: '00000000-0000-4000-8000-000000000020',
+      category: 'other',
+      happenedAt: '2026-01-01T10:00:00.000Z',
+      purpose: 'Mercury purchase',
+      amounts: { other_amount: 50 },
+    }),
+  });
+  assert.equal(otherResponse.status, 201);
+  assert.equal((await otherResponse.json()).record.workerId, null);
+
+  const payoutResponse = await fetch(`${baseUrl}/api/records`, {
+    method: 'POST',
+    headers: {
+      ...adminHeaders(adminToken, adminCookie),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      category: 'payout',
+      happenedAt: '2026-01-01T10:00:00.000Z',
+      weightLbs: 2,
+      pricePerPound: 100,
+      amounts: { amount_paid: 200 },
+    }),
+  });
+  assert.equal(payoutResponse.status, 400);
+});
+
+test('weekly expense entries are loaded from and saved to the database', async (t) => {
+  const pool = createFakePool();
+  const baseQuery = pool.query.bind(pool);
+  let savedEntry = null;
+  pool.query = async (sql, values) => {
+    if (sql.includes('FROM weekly_expense_weeks')) {
+      return { rows: [{ capital: '500000.00' }] };
+    }
+    if (sql.includes('FROM weekly_expense_entries')) {
+      return {
+        rows: [{
+          day_index: 0,
+          weight_g: '465.6667',
+          chop_owed: '100.00',
+          tips: '23.00',
+          others: '5.00',
+        }],
+      };
+    }
+    if (sql.includes('INSERT INTO weekly_expense_weeks')) {
+      return { rows: [{ capital: String(values[2]) }] };
+    }
+    if (sql.includes('INSERT INTO weekly_expense_entries')) {
+      savedEntry = {
+        day_index: values[2],
+        weight_g: values[3],
+        chop_owed: values[4],
+        tips: values[5],
+        others: values[6],
+      };
+      return { rows: [savedEntry] };
+    }
+    return baseQuery(sql, values);
+  };
+  const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
+  t.after(() => server.close());
+
+  const getResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05`, {
+    headers: adminHeaders(adminToken, adminCookie),
+  });
+  assert.equal(getResponse.status, 200);
+  const loaded = await getResponse.json();
+  assert.equal(loaded.capital, 500000);
+  assert.equal(loaded.entries[0].weight, 465.6667);
+  assert.equal(loaded.entries[0].tips, 23);
+
+  const putResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05/1`, {
+    method: 'PUT',
+    headers: {
+      ...adminHeaders(adminToken, adminCookie),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ weight: 412, chopOwed: 80, tips: 20, others: 0 }),
+  });
+  assert.equal(putResponse.status, 200);
+  assert.deepEqual(savedEntry, {
+    day_index: 1,
+    weight_g: 412,
+    chop_owed: 80,
+    tips: 20,
+    others: 0,
+  });
 });
 
 test('permanent account removal is blocked before the retention period', async (t) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Accounts from './Accounts.jsx';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
 const DEFAULT_SETTINGS = {
@@ -6,6 +7,7 @@ const DEFAULT_SETTINGS = {
   currency: 'GHS',
   pricePerPound: '1030',
   weightUnit: 'g',
+  capital: '0',
 };
 
 const GRAMS_PER_POUND = 453.592;
@@ -67,6 +69,7 @@ export default function Settings({ isAdmin }) {
       currency: sharedSettings.currency,
       pricePerPound: String(sharedSettings.pricePerPound),
       weightUnit: sharedSettings.weightUnit,
+      capital: String(sharedSettings.capital ?? 0),
     });
   }, [sharedSettings]);
 
@@ -158,136 +161,123 @@ export default function Settings({ isAdmin }) {
 
   return (
     <main className="dashboard-content settings-page">
-      <section className="panel settings-panel" aria-label="Settings">
-        <div className="panel-header">
-          <h2 className="panel-title">Settings</h2>
-        </div>
+      <div className="settings-page-header">
+        <h2 className="panel-title">Settings</h2>
+      </div>
 
-        <form className="settings-form" onSubmit={handleSave}>
-          {error && <p className="auth-notice" role="alert">{error}</p>}
-          <div className="settings-section">
-            <h3 className="settings-section-title">Your account</h3>
-            <label className="modal-field">
-              <span>Your name</span>
-              <input
-                type="text"
-                value={profileName}
-                onChange={(event) => {
-                  setProfileName(event.target.value);
-                  setProfileSaved(false);
-                }}
-                maxLength={120}
-                required
-              />
-            </label>
-            <div className="settings-actions">
-              <button
-                type="button"
-                className="primary-pill-btn"
-                onClick={() => void handleSaveProfile()}
-                disabled={
-                  isSavingProfile ||
-                  !profileName.trim() ||
-                  profileName.trim() === user.name
-                }
-              >
-                {isSavingProfile ? 'Saving...' : 'Save name'}
-              </button>
-              {profileSaved && (
-                <span className="settings-saved">
-                  {connectivity === 'offline'
-                    ? 'Saved offline; will sync when online.'
-                    : profileNameQueued
-                    ? 'Name saved locally; sync pending.'
-                    : 'Name saved.'}
-                </span>
-              )}
-            </div>
+      <form className="settings-form" onSubmit={handleSave}>
+        {error && <p className="auth-notice" role="alert">{error}</p>}
+        <section className="panel settings-card settings-card--account" aria-labelledby="settings-account-title">
+          <h3 className="settings-section-title" id="settings-account-title">Your account</h3>
+          <label className="modal-field">
+            <span>Your name</span>
+            <input
+              type="text"
+              value={profileName}
+              onChange={(event) => {
+                setProfileName(event.target.value);
+                setProfileSaved(false);
+              }}
+              maxLength={120}
+              required
+            />
+          </label>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="primary-pill-btn"
+              onClick={() => void handleSaveProfile()}
+              disabled={
+                isSavingProfile ||
+                !profileName.trim() ||
+                profileName.trim() === user.name
+              }
+            >
+              {isSavingProfile ? 'Saving...' : 'Save name'}
+            </button>
+            {profileSaved && (
+              <span className="settings-saved">
+                {connectivity === 'offline'
+                  ? 'Saved offline; will sync when online.'
+                  : profileNameQueued
+                  ? 'Name saved locally; sync pending.'
+                  : 'Name saved.'}
+              </span>
+            )}
           </div>
+        </section>
 
-          <div className="settings-section">
-            <h3 className="settings-section-title">General</h3>
+        <section className="panel settings-card settings-card--general" aria-labelledby="settings-general-title">
+          <h3 className="settings-section-title" id="settings-general-title">General</h3>
 
-            <label className="modal-field">
-              <span>Shop name</span>
-              <input
-                type="text"
-                value={settings.shopName}
-                onChange={(e) => updateField('shopName', e.target.value)}
-                maxLength={120}
-                disabled={!isAdmin}
-                aria-describedby={!isAdmin ? 'shop-name-permission' : undefined}
-              />
-              {!isAdmin && (
-                <span className="field-hint" id="shop-name-permission">
-                  Only admins can edit the shop name.
-                </span>
-              )}
-            </label>
+          <label className="modal-field">
+            <span>Shop name</span>
+            <input
+              type="text"
+              value={settings.shopName}
+              onChange={(e) => updateField('shopName', e.target.value)}
+              maxLength={120}
+              disabled={!isAdmin}
+              aria-describedby={!isAdmin ? 'shop-name-permission' : undefined}
+            />
+            {!isAdmin && (
+              <span className="field-hint" id="shop-name-permission">
+                Only admins can edit the shop name.
+              </span>
+            )}
+          </label>
 
-            <label className="modal-field">
-              <span>Currency</span>
-              <select
-                value={settings.currency}
-                onChange={(e) => updateField('currency', e.target.value)}
-                disabled={!isAdmin}
-              >
-                <option value="GHS">GHS (Cedi)</option>
-                <option value="USD">USD (Dollar)</option>
-              </select>
-            </label>
+          <label className="modal-field">
+            <span>Currency</span>
+            <select
+              value={settings.currency}
+              onChange={(e) => updateField('currency', e.target.value)}
+              disabled={!isAdmin}
+            >
+              <option value="GHS">GHS (Cedi)</option>
+              <option value="USD">USD (Dollar)</option>
+            </select>
+          </label>
 
-            <label className="modal-field">
-              <span>Default price per gram</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={settings.pricePerPound}
-                onChange={(e) => updateField('pricePerPound', e.target.value)}
-                disabled={!isAdmin}
-              />
-            </label>
+          <label className="modal-field">
+            <span>Default price per gram</span>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={settings.pricePerPound}
+              onChange={(e) => updateField('pricePerPound', e.target.value)}
+              disabled={!isAdmin}
+            />
+          </label>
 
-            <label className="modal-field">
-              <span>Default weight unit</span>
-              <select
-                value={settings.weightUnit}
-                onChange={(e) => updateField('weightUnit', e.target.value)}
-                disabled={!isAdmin}
-              >
-                <option value="lbs">lbs</option>
-                <option value="g">g</option>
-              </select>
-            </label>
-          </div>
+          <label className="modal-field">
+            <span>Default weight unit</span>
+            <select
+              value={settings.weightUnit}
+              onChange={(e) => updateField('weightUnit', e.target.value)}
+              disabled={!isAdmin}
+            >
+              <option value="lbs">lbs</option>
+              <option value="g">g</option>
+            </select>
+          </label>
 
-          {isAdmin && (
-            <div className="settings-section">
-              <h3 className="settings-section-title">Data</h3>
-
-              <p className="csv-hint">
-                Download your data as a CSV file.
-              </p>
-
-              <div className="settings-actions">
-                <button
-                  type="button"
-                  className="secondary-pill-btn"
-                  onClick={handleExportRecords}
-                >
-                  Export records CSV
-                </button>
-                <button
-                  type="button"
-                  className="secondary-pill-btn"
-                  onClick={handleExportWorkers}
-                >
-                  Export workers CSV
-                </button>
-              </div>
-            </div>
-          )}
+          <label className="modal-field">
+            <span>Capital</span>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={settings.capital}
+              onChange={(e) => updateField('capital', e.target.value)}
+              disabled={!isAdmin}
+              required
+            />
+            <span className="field-hint">
+              Fixed working capital used on the Analysis page. Change it here only when needed.
+            </span>
+          </label>
 
           {isAdmin && (
             <div className="settings-actions">
@@ -305,8 +295,37 @@ export default function Settings({ isAdmin }) {
               )}
             </div>
           )}
-        </form>
-      </section>
+        </section>
+
+        {isAdmin && (
+          <section className="panel settings-card settings-card--data" aria-labelledby="settings-data-title">
+            <h3 className="settings-section-title" id="settings-data-title">Data</h3>
+
+            <p className="csv-hint">
+              Download your data as a CSV file.
+            </p>
+
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={handleExportRecords}
+              >
+                Export records CSV
+              </button>
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={handleExportWorkers}
+              >
+                Export workers CSV
+              </button>
+            </div>
+          </section>
+        )}
+      </form>
+
+      {isAdmin && <Accounts />}
     </main>
   );
 }

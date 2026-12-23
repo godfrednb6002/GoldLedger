@@ -39,21 +39,9 @@ const NAV_ITEMS = [
       </svg>
     ),
   },
-  {
-    key: 'accounts',
-    label: 'Accounts',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="9" cy="8" r="4" />
-        <path d="M3 21v-2a6 6 0 0 1 12 0v2" />
-        <path d="M16 11a4 4 0 0 0 0-6" />
-        <path d="M18 15a5 5 0 0 1 3 4v2" />
-      </svg>
-    ),
-  },
 ];
 
-export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
+export default function Sidebar({ activeNav, onSelectNav }) {
   const [expanded, setExpanded] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const hoverTimerRef = useRef(null);
@@ -106,7 +94,7 @@ export default function Sidebar({ activeNav, isAdmin, onSelectNav }) {
         </button>
 
         <nav className="nav-group">
-          {NAV_ITEMS.filter((item) => item.key !== 'accounts' || isAdmin).map((item) => (
+          {NAV_ITEMS.map((item) => (
             <button
               key={item.key}
               className={`nav-btn nav-btn--${item.key} ${activeNav === item.key ? 'active' : ''}`}

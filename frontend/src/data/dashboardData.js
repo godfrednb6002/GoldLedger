@@ -1,5 +1,13 @@
 export const KPI_CARDS = [
   {
+    id: 'capital',
+    title: 'Capital',
+    value: 'GHS 0.00',
+    delta: 'Fixed working capital',
+    accent: false,
+    variant: 'capital',
+  },
+  {
     id: 'weekly-expense',
     title: 'Total Expense for the week',
     value: 'GHS 0.00',
@@ -21,17 +29,10 @@ export const KPI_CARDS = [
     accent: false,
   },
   {
-    id: 'today-chops',
-    title: 'Total Chops for today',
+    id: 'chops-owed',
+    title: 'Chops owed',
     value: 'GHS 0.00',
-    delta: 'No records yet',
-    accent: false,
-  },
-  {
-    id: 'chops-paid',
-    title: 'Chops paid back',
-    value: 'GHS 0.00',
-    delta: 'No records yet',
+    delta: 'Outstanding balance',
     accent: false,
   },
 ];

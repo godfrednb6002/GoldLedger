@@ -1,5 +1,6 @@
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { KPI_CARDS } from '../data/dashboardData.js';
+import { ArrowUpRightIcon } from './Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 
@@ -11,8 +12,10 @@ function formatWeight(lbs, unit) {
   return `${lbs.toLocaleString()} lbs`;
 }
 
-export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
-  const { records } = useWorkspaceData();
+export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) {
+  const { records, settings } = useWorkspaceData();
+  const currency = (settings?.currency || 'GHS').trim() || 'GHS';
+  const capital = Number(settings?.capital || 0);
   const todayKey = new Date().toDateString();
   const startOfWeek = new Date();
   startOfWeek.setHours(0, 0, 0, 0);
@@ -34,31 +37,31 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
   const todayExpense = todayRecords
     .filter((record) => record.category === 'payout')
     .reduce((total, record) => total + Number(record.amountPaid || 0), 0);
-  const todayChops = todayRecords.reduce(
-    (total, record) => total + Number(record.amounts?.chops_given || 0),
-    0
-  );
-  const chopsPaidBack = records.reduce(
-    (total, record) =>
-      total +
-      Number(record.amounts?.chops_repaid || 0) +
-      Number(record.amounts?.chop_paid_back || 0),
-    0
+  const chopsOwed = Math.max(
+    0,
+    records.reduce(
+      (total, record) =>
+        total +
+        Number(record.amounts?.chops_given || 0) -
+        Number(record.amounts?.chops_repaid || 0) -
+        Number(record.amounts?.chop_paid_back || 0),
+      0
+    )
   );
 
   const cardValues = {
-    'weekly-expense': `GHS ${weekExpense.toFixed(2)}`,
-    'today-expense': `GHS ${todayExpense.toFixed(2)}`,
+    capital: `${currency} ${capital.toFixed(2)}`,
+    'weekly-expense': `${currency} ${weekExpense.toFixed(2)}`,
+    'today-expense': `${currency} ${todayExpense.toFixed(2)}`,
     'today-weights': formatWeight(todayWeightLbs, weightUnit),
-    'today-chops': `GHS ${todayChops.toFixed(2)}`,
-    'chops-paid': `GHS ${chopsPaidBack.toFixed(2)}`,
+    'chops-owed': `${currency} ${chopsOwed.toFixed(2)}`,
   };
   const cardDeltas = {
+    capital: 'Fixed working capital',
     'weekly-expense': `${weekRecords.length} record${weekRecords.length === 1 ? '' : 's'} this week`,
     'today-expense': `${todayRecords.length} record${todayRecords.length === 1 ? '' : 's'} today`,
     'today-weights': `${todayRecords.length} record${todayRecords.length === 1 ? '' : 's'} today`,
-    'today-chops': 'Chops issued today',
-    'chops-paid': 'Total repayments recorded',
+    'chops-owed': 'Outstanding balance',
   };
 
   return (
@@ -71,7 +74,7 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
         return (
           <article
             key={card.id}
-            className={`kpi-card ${card.accent ? 'kpi-card--accent' : ''}`}
+            className={`kpi-card ${card.accent ? 'kpi-card--accent' : ''} ${card.variant ? `kpi-card--${card.variant}` : ''}`}
           >
             <div className="kpi-header">
               <span className="kpi-title">{card.title}</span>
@@ -86,6 +89,16 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange }) {
                     <option value="lbs">lbs</option>
                     <option value="g">g</option>
                   </select>
+                )}
+                {card.id === 'weekly-expense' && (
+                  <button
+                    type="button"
+                    className={`arrow-btn ${card.accent ? 'arrow-btn--dark' : ''}`}
+                    aria-label="Open weekly expenses"
+                    onClick={() => onNavigate?.('/weekly-expenses')}
+                  >
+                    <ArrowUpRightIcon />
+                  </button>
                 )}
               </div>
             </div>

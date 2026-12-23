@@ -7,8 +7,8 @@ import Records from './pages/Records.jsx';
 import Workers from './pages/Workers.jsx';
 import Settings from './pages/Settings.jsx';
 import Auth from './pages/Auth.jsx';
-import Accounts from './pages/Accounts.jsx';
 import Analysis from './pages/Analysis.jsx';
+import WeeklyExpenses from './pages/WeeklyExpenses.jsx';
 import { authClient } from './data/auth.js';
 import { loadCurrentUser, logoutAdminPasswordProof } from './data/api.js';
 import {
@@ -26,8 +26,8 @@ const ROUTES = {
   '/records': 'Records | GoldLedger',
   '/workers': 'Workers | GoldLedger',
   '/analysis': 'Analysis | GoldLedger',
+  '/weekly-expenses': 'Weekly Expenses | GoldLedger',
   '/settings': 'Settings | GoldLedger',
-  '/accounts': 'Account approvals | GoldLedger',
 };
 
 const NAV_PATHS = {
@@ -35,7 +35,6 @@ const NAV_PATHS = {
   records: '/records',
   workers: '/workers',
   analysis: '/analysis',
-  accounts: '/accounts',
   settings: '/settings',
 };
 
@@ -140,9 +139,20 @@ export default function App() {
 
   useEffect(() => {
     const authPaths = ['/login', '/signup', '/pending-approval'];
-    const protectedPaths = ['/dashboard', '/records', '/workers', '/settings', '/accounts'];
+    const protectedPaths = [
+      '/dashboard',
+      '/records',
+      '/workers',
+      '/analysis',
+      '/weekly-expenses',
+      '/settings',
+    ];
 
     if (isLoadingAuth || authError) return;
+    if (currentPath === '/accounts') {
+      navigate(currentUser ? '/settings' : '/login', true);
+      return;
+    }
     if (!ROUTES[currentPath]) {
       navigate(currentUser ? '/dashboard' : '/login', true);
       return;
@@ -159,11 +169,6 @@ export default function App() {
       navigate('/dashboard', true);
       return;
     }
-    if (currentPath === '/accounts' && currentUser?.role !== 'admin') {
-      navigate('/dashboard', true);
-      return;
-    }
-
     document.title = ROUTES[currentPath];
   }, [currentPath, currentUser, isLoadingAuth, authError]);
 
@@ -232,12 +237,14 @@ export default function App() {
   const activeNav = Object.keys(NAV_PATHS).find(
     (navItem) => NAV_PATHS[navItem] === currentPath
   ) || 'overview';
-  const pageTitle = currentPath === '/accounts'
-    ? 'Accounts'
-    : currentPath === '/records'
+  const pageTitle = currentPath === '/records'
     ? 'Records'
     : currentPath === '/workers'
     ? 'Workers'
+    : currentPath === '/analysis'
+    ? 'Analysis'
+    : currentPath === '/weekly-expenses'
+    ? 'Weekly Expenses'
     : currentPath === '/settings'
     ? 'Settings'
     : 'Dashboard';
@@ -247,7 +254,6 @@ export default function App() {
       <div className="app-shell">
         <Sidebar
           activeNav={activeNav}
-          isAdmin={currentUser.role === 'admin'}
           onSelectNav={(navItem) => {
             if (navItem === 'logout') {
               void handleLogout();
@@ -259,18 +265,22 @@ export default function App() {
 
         <div className="main-area">
           <Topbar title={pageTitle} user={currentUser} />
-          {activeNav === 'accounts' && currentUser.role === 'admin' ? (
-            <Accounts />
-          ) : activeNav === 'records' ? (
+          {activeNav === 'records' ? (
             <Records isAdmin={currentUser.role === 'admin'} />
           ) : activeNav === 'workers' ? (
             <Workers />
           ) : activeNav === 'analysis' ? (
             <Analysis />
+          ) : currentPath === '/weekly-expenses' ? (
+            <WeeklyExpenses />
           ) : activeNav === 'settings' ? (
             <Settings isAdmin={currentUser.role === 'admin'} />
           ) : (
-            <Dashboard searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+            <Dashboard
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onNavigate={navigate}
+            />
           )}
         </div>
       </div>
