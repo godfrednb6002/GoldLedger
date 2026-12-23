@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 
+const DAYS_IN_WINDOW = 14;
+
+const formatShortDate = (date) =>
+  date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
 export default function ActivityChart() {
   const { records } = useWorkspaceData();
-  const [selectedBarIndex, setSelectedBarIndex] = useState(13);
-  const [tooltipVisible, setTooltipVisible] = useState(true);
+  const [activeBarIndex, setActiveBarIndex] = useState(null);
 
-  const bars = Array.from({ length: 14 }, (_, index) => {
+  const bars = Array.from({ length: DAYS_IN_WINDOW }, (_, index) => {
     const date = new Date();
     date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - (13 - index));
+    date.setDate(date.getDate() - (DAYS_IN_WINDOW - 1 - index));
     const key = date.toDateString();
     const weightLbs = records.reduce((total, record) => {
       const recordDate = new Date(record.happenedAt);
@@ -19,112 +23,68 @@ export default function ActivityChart() {
     }, 0);
     return {
       date,
-      label: date.toLocaleDateString(undefined, { weekday: 'short' }),
       grams: Math.round(weightLbs * 453.592),
+      isToday: index === DAYS_IN_WINDOW - 1,
     };
   });
+
   const maxGrams = Math.max(0, ...bars.map((bar) => bar.grams));
-  const axisMaximum = Math.max(5, Math.ceil(maxGrams / 5) * 5);
-  const axisLabels = Array.from({ length: 6 }, (_, index) =>
-    Math.round(axisMaximum * (5 - index) / 5)
-  );
-  const hasWeightRecords = bars.some((bar) => bar.grams > 0);
+  const lastBarIndex = bars.length - 1;
 
   useEffect(() => {
-    setTooltipVisible(true);
-    const timer = setTimeout(() => {
-      setTooltipVisible(false);
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [selectedBarIndex]);
-
-  useEffect(() => {
-    setSelectedBarIndex(13);
+    setActiveBarIndex(null);
   }, [records]);
 
-  const handleBarClick = (index) => {
-    setSelectedBarIndex(index);
-    setTooltipVisible(true);
+  const handleBarSelect = (index) => {
+    setActiveBarIndex((current) => (current === index ? null : index));
   };
 
   return (
-    <section className="panel activity-panel" aria-label="Activity">
+    <section className="panel activity-panel" aria-label="Recorded weight in grams">
       <div className="panel-header">
         <h2 className="panel-title">Recorded weight (g)</h2>
       </div>
-      {!hasWeightRecords && <p className="empty-state">No weight has been recorded yet.</p>}
 
-      <div className="chart-wrapper">
-        <div className="y-axis">
-          {axisLabels.map((label, index) => (
-            <span key={`${label}-${index}`}>{label.toLocaleString()}</span>
-          ))}
+      <div className="activity-chart">
+        <div className="activity-bars" role="group" aria-label="Daily recorded weight">
+          {bars.map((item, index) => {
+            const heightPct = maxGrams > 0 && item.grams > 0
+              ? Math.min(100, (item.grams / maxGrams) * 100)
+              : 0;
+            const dateLabel = formatShortDate(item.date);
+            const tooltipLabel = `${dateLabel} · ${item.grams.toLocaleString()} g`;
+
+            return (
+              <div
+                className={`activity-bar-slot ${
+                  activeBarIndex === index ? 'activity-bar-slot--active' : ''
+                }`}
+                key={`${item.date.toDateString()}-${index}`}
+              >
+                <span
+                  className="activity-bar-tooltip"
+                  style={{ bottom: `calc(${heightPct}% + 8px)` }}
+                >
+                  {tooltipLabel}
+                </span>
+                <button
+                  type="button"
+                  className={`activity-bar ${
+                    index === lastBarIndex ? 'activity-bar--today' : ''
+                  } ${item.grams === 0 ? 'activity-bar--empty' : ''}`}
+                  style={{ height: `${heightPct}%` }}
+                  title={tooltipLabel}
+                  aria-label={`${dateLabel}${item.isToday ? ' (Today)' : ''}: ${item.grams.toLocaleString()} grams`}
+                  aria-pressed={activeBarIndex === index}
+                  onClick={() => handleBarSelect(index)}
+                />
+              </div>
+            );
+          })}
         </div>
 
-        <div className="chart-area">
-          <div className="bars-container">
-            {bars.map((item, index) => {
-              const tierClass =
-                index < 7
-                  ? 'bar--low'
-                  : index < bars.length - 1
-                  ? 'bar--mid'
-                  : 'bar--high';
-              const heightPct = item.grams > 0
-                ? Math.max(4, Math.min(100, (item.grams / axisMaximum) * 100))
-                : 0;
-
-              return (
-                <div className="bar-slot" key={`${item.date.toDateString()}-${index}`}>
-                  {index === selectedBarIndex && (
-                    <div
-                      className={`bar-tooltip ${
-                        tooltipVisible ? '' : 'bar-tooltip--hidden'
-                      }`}
-                      style={{ bottom: `calc(${heightPct}% + 6px)` }}
-                    >
-                      <span className="bar-tooltip-date">
-                        {item.date.toLocaleDateString()}
-                      </span>
-                      <span className="bar-tooltip-count">{item.grams.toLocaleString()} g</span>
-                    </div>
-                  )}
-                  <div
-                    className={`bar ${tierClass}`}
-                    style={{ height: `${heightPct}%` }}
-                    title={`${item.date.toLocaleDateString()}: ${item.grams.toLocaleString()} g`}
-                    onClick={() => handleBarClick(index)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') handleBarClick(index);
-                    }}
-                    aria-label={`${item.date.toLocaleDateString()}: ${item.grams.toLocaleString()} grams recorded`}
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="x-axis">
-            {bars.map((day, index) => (
-              <span key={`${day.label}-${index}`}>{index % 2 === 0 ? day.label : ''}</span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="chart-legend">
-        <div className="legend-item">
-          <span className="legend-dot legend-dot--low" />
-          <span>Earlier days</span>
-        </div>
-        <div className="legend-item">
-          <span className="legend-dot legend-dot--mid" />
-          <span>Recent days</span>
-        </div>
-        <div className="legend-item">
-          <span className="legend-dot legend-dot--high" />
+        <div className="activity-axis" aria-hidden="true">
+          <span>{formatShortDate(bars[0].date)}</span>
           <span>Today</span>
         </div>
       </div>
