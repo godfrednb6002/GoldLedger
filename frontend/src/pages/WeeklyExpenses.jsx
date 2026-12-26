@@ -1,167 +1,312 @@
-import { useEffect, useState } from 'react';
-import { apiRequest } from '../data/api.js';
-import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  applyRowFieldChange,
+  computeLedger,
+  createClearedWeek,
+  createEmptyRow,
+  createSampleState,
+  formatEditableValue,
+  formatLedgerNumber,
+  loadLedgerState,
+  parseLedgerNumber,
+  sanitizeNumericInput,
+  saveLedgerState,
+} from '../data/weeklyLedger.js';
 
-const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-const DEFAULT_CAPITAL = 0;
-const EMPTY_TOTALS = {
-  weight: 0,
-  amountPaid: 0,
-  chopOwed: 0,
-  tips: 0,
-  others: 0,
-  overallTotal: 0,
-};
+/**
+ * Numeric input that shows the raw value while focused (so typing and
+ * backspacing stay natural) and a thousand-separated value at rest.
+ */
+function NumberField({
+  value,
+  onChange,
+  className = '',
+  ariaLabel,
+  disabled = false,
+  placeholder = '—',
+  title,
+}) {
+  const [focused, setFocused] = useState(false);
+  const displayValue = focused ? String(value ?? '') : formatEditableValue(value);
 
-const getWeekStart = () => {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
-  return date;
-};
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      spellCheck={false}
+      className={`weekly-input ${className}`.trim()}
+      value={displayValue}
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      disabled={disabled}
+      title={title}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        const parsed = parseLedgerNumber(value);
+        onChange(parsed === null ? '' : String(parsed));
+      }}
+      onChange={(event) => onChange(sanitizeNumericInput(event.target.value))}
+    />
+  );
+}
 
-const weekKeyFor = (date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const calculatedCellClass = (value, extra = '') =>
+  `weekly-calculated-cell ${extra} ${value !== null && value < 0 ? 'weekly-negative' : ''}`
+    .replace(/\s+/g, ' ')
+    .trim();
 
-const formatNumber = (value) => {
-  const number = Number(value) || 0;
-  return number.toLocaleString(undefined, { maximumFractionDigits: 2 });
-};
-
-const parseNumber = (value) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : 0;
-};
+const formatOrDash = (value) => (value === null ? '—' : formatLedgerNumber(value));
 
 export default function WeeklyExpenses() {
-  const { settings } = useWorkspaceData();
-  const [todayIndex] = useState(() => (new Date().getDay() + 6) % 7);
-  const [weekStart] = useState(() => weekKeyFor(getWeekStart()));
-  const [capital, setCapital] = useState(() => parseNumber(settings?.capital ?? DEFAULT_CAPITAL));
-  const [rows, setRows] = useState([]);
-  const [totals, setTotals] = useState(EMPTY_TOTALS);
-  const [finalAmd, setFinalAmd] = useState(() => parseNumber(settings?.capital ?? DEFAULT_CAPITAL));
-  const [grandTotal, setGrandTotal] = useState(0);
-  const [capitalPlusTips, setCapitalPlusTips] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [ledger, setLedger] = useState(loadLedgerState);
 
   useEffect(() => {
-    let active = true;
-    const loadEntries = async () => {
-      try {
-        const result = await apiRequest(
-          `/api/weekly-expenses/${weekStart}?throughDay=${todayIndex}`
-        );
-        if (!active) return;
-        const loadedEntries = (result.entries || []).map((entry) => ({
-          dayIndex: parseNumber(entry.dayIndex),
-          label: DAY_LABELS[entry.dayIndex] || '',
-          weight: parseNumber(entry.weight),
-          amountPaid: parseNumber(entry.amountPaid),
-          chopOwed: parseNumber(entry.chopOwed),
-          tips: parseNumber(entry.tips),
-          others: parseNumber(entry.others),
-          overallTotal: parseNumber(entry.overallTotal),
-          amd: parseNumber(entry.amd),
-        }));
-        setRows(loadedEntries);
-        setTotals({
-          weight: parseNumber(result.totals?.weight),
-          amountPaid: parseNumber(result.totals?.amountPaid),
-          chopOwed: parseNumber(result.totals?.chopOwed),
-          tips: parseNumber(result.totals?.tips),
-          others: parseNumber(result.totals?.others),
-          overallTotal: parseNumber(result.totals?.overallTotal),
-        });
-        if (result.capital !== null && result.capital !== undefined) {
-          setCapital(parseNumber(result.capital));
-        }
-        setFinalAmd(parseNumber(result.finalAmd ?? result.capital));
-        setGrandTotal(parseNumber(result.grandTotal));
-        setCapitalPlusTips(parseNumber(result.capitalPlusTips));
-        setError('');
-      } catch (loadError) {
-        if (active) setError(`Could not load weekly expenses: ${loadError.message}`);
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    };
-    void loadEntries();
-    return () => {
-      active = false;
-    };
-  }, [weekStart, todayIndex]);
+    saveLedgerState(ledger);
+  }, [ledger]);
+
+  const computed = useMemo(
+    () => computeLedger(ledger.capital, ledger.rows),
+    [ledger]
+  );
+
+  const updateCapital = (value) => {
+    setLedger((previous) => ({ ...previous, capital: value }));
+  };
+
+  const updateRow = (rowIndex, field, value) => {
+    setLedger((previous) => ({
+      ...previous,
+      rows: previous.rows.map((row, index) =>
+        index === rowIndex ? applyRowFieldChange(row, field, value) : row
+      ),
+    }));
+  };
+
+  const resetToSample = () => setLedger(createSampleState());
+
+  const clearWeek = () => {
+    // Keep the current capital, clear only the seven day rows.
+    setLedger((previous) => createClearedWeek(previous.capital));
+  };
+
+  const { totalRow, lastActiveRow, grandTotal } = computed;
 
   return (
     <main className="dashboard-content">
       <section className="panel weekly-expenses-panel" aria-label="Weekly Expenses">
         <div className="weekly-banner">
-          <div>
+          <div className="weekly-banner-copy">
             <h2 className="weekly-banner-title">WEEKLY EXPENSES</h2>
-            {isLoading && <span className="weekly-status">Loading entries...</span>}
+            <span className="weekly-status">Edits auto-save on this device</span>
           </div>
-          <div className="weekly-capital-field">
-            <span>CAPITAL</span>
-            <strong className="weekly-capital-value">{formatNumber(capital)}</strong>
+
+          <div className="weekly-banner-actions">
+            <label className="weekly-capital-field">
+              <span>CAPITAL</span>
+              <NumberField
+                value={ledger.capital}
+                onChange={updateCapital}
+                className="weekly-capital-input"
+                ariaLabel="Capital"
+                placeholder="0"
+              />
+            </label>
+
+            <div className="weekly-action-group">
+              <button
+                type="button"
+                className="weekly-action-btn"
+                onClick={resetToSample}
+              >
+                Reset to Sample Data
+              </button>
+              <button
+                type="button"
+                className="weekly-action-btn weekly-action-btn--ghost"
+                onClick={clearWeek}
+              >
+                Clear Week
+              </button>
+            </div>
           </div>
         </div>
 
-        {error && <p className="auth-notice" role="alert">{error}</p>}
-
-        <div className="weekly-table-wrap">
+        <div
+          className="weekly-table-wrap"
+          role="region"
+          aria-label="Weekly gold ledger and expenses table"
+          tabIndex={0}
+        >
           <table className="weekly-table">
             <thead>
               <tr>
-                <th>Day</th>
-                <th>TOTAL WEIGHT (g)</th>
-                <th>TOTAL AMOUNT PAID</th>
-                <th>TOTAL CHOP OWED</th>
-                <th>TOTAL TIPS</th>
-                <th>TOTAL OTHERS</th>
-                <th>OVERALL TOTAL</th>
-                <th>AMD</th>
+                <th scope="col" className="weekly-day-cell">Day</th>
+                <th scope="col">Total Weight (g)</th>
+                <th scope="col">Price Per Gram</th>
+                <th scope="col">Total Amount Paid</th>
+                <th scope="col">Total Chop Owed</th>
+                <th scope="col">Total Tips</th>
+                <th scope="col">Total Others</th>
+                <th scope="col">Overall Total</th>
+                <th scope="col">AMD</th>
+                <th scope="col" className="weekly-th-center">Refinery Visit</th>
+                <th scope="col">Weight Taken</th>
+                <th scope="col">Refinery Return</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.dayIndex}>
-                  <td className="weekly-day-cell">{row.label}</td>
-                  <td>{formatNumber(row.weight)}</td>
-                  <td>{formatNumber(row.amountPaid)}</td>
-                  <td>{formatNumber(row.chopOwed)}</td>
-                  <td>{formatNumber(row.tips)}</td>
-                  <td>{formatNumber(row.others)}</td>
-                  <td>{formatNumber(row.overallTotal)}</td>
-                  <td className="weekly-amd-cell">{formatNumber(row.amd)}</td>
-                </tr>
-              ))}
+              {computed.rows.map((row) => {
+                const rawRow = ledger.rows[row.index] ?? createEmptyRow();
+                const refineryActive = row.refineryVisit === 'YES';
+                const refineryFieldTitle = refineryActive
+                  ? undefined
+                  : 'Set Refinery Visit to YES to enable';
+
+                return (
+                  <tr key={row.day} className={row.isActive ? '' : 'weekly-row-inactive'}>
+                    <th scope="row" className="weekly-day-cell">{row.day}</th>
+
+                    <td className="weekly-edit-cell">
+                      <NumberField
+                        value={rawRow.weight}
+                        onChange={(value) => updateRow(row.index, 'weight', value)}
+                        ariaLabel={`${row.day} Total Weight (g)`}
+                      />
+                    </td>
+
+                    <td className="weekly-edit-cell">
+                      <NumberField
+                        value={rawRow.pricePerGram}
+                        onChange={(value) => updateRow(row.index, 'pricePerGram', value)}
+                        ariaLabel={`${row.day} Price Per Gram`}
+                      />
+                    </td>
+
+                    <td className={calculatedCellClass(row.amountPaid, 'weekly-paid-cell')}>
+                      {row.amountPaid === null ? '' : formatLedgerNumber(row.amountPaid)}
+                    </td>
+
+                    <td className="weekly-edit-cell">
+                      <NumberField
+                        value={rawRow.chopOwed}
+                        onChange={(value) => updateRow(row.index, 'chopOwed', value)}
+                        ariaLabel={`${row.day} Total Chop Owed`}
+                      />
+                    </td>
+
+                    <td className="weekly-edit-cell">
+                      <NumberField
+                        value={rawRow.tips}
+                        onChange={(value) => updateRow(row.index, 'tips', value)}
+                        ariaLabel={`${row.day} Total Tips`}
+                      />
+                    </td>
+
+                    <td className="weekly-edit-cell">
+                      <NumberField
+                        value={rawRow.others}
+                        onChange={(value) => updateRow(row.index, 'others', value)}
+                        ariaLabel={`${row.day} Total Others`}
+                      />
+                    </td>
+
+                    <td className={calculatedCellClass(row.overallTotal)}>
+                      {formatLedgerNumber(row.overallTotal)}
+                    </td>
+
+                    <td className={calculatedCellClass(row.amd, 'weekly-amd-cell')}>
+                      {row.amd === null ? '' : formatLedgerNumber(row.amd)}
+                    </td>
+
+                    <td className="weekly-select-cell">
+                      <select
+                        className={`weekly-select ${refineryActive ? 'weekly-select--yes' : ''}`.trim()}
+                        value={row.refineryVisit}
+                        aria-label={`${row.day} Refinery Visit`}
+                        onChange={(event) =>
+                          updateRow(row.index, 'refineryVisit', event.target.value)
+                        }
+                      >
+                        <option value="">—</option>
+                        <option value="NO">NO</option>
+                        <option value="YES">YES</option>
+                      </select>
+                    </td>
+
+                    <td
+                      className={`weekly-edit-cell ${refineryActive ? '' : 'weekly-refinery-cell--inactive'}`.trim()}
+                    >
+                      <NumberField
+                        value={rawRow.weightTaken}
+                        onChange={(value) => updateRow(row.index, 'weightTaken', value)}
+                        ariaLabel={`${row.day} Weight Taken`}
+                        disabled={!refineryActive}
+                        title={refineryFieldTitle}
+                      />
+                    </td>
+
+                    <td
+                      className={`weekly-edit-cell ${refineryActive ? '' : 'weekly-refinery-cell--inactive'}`.trim()}
+                    >
+                      <NumberField
+                        value={rawRow.refineryReturn}
+                        onChange={(value) => updateRow(row.index, 'refineryReturn', value)}
+                        ariaLabel={`${row.day} Refinery Return`}
+                        disabled={!refineryActive}
+                        title={refineryFieldTitle}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+
               <tr className="weekly-total-row">
-                <td className="weekly-day-cell">TOTAL</td>
-                <td>{formatNumber(totals.weight)}</td>
-                <td>{formatNumber(totals.amountPaid)}</td>
-                <td>{formatNumber(totals.chopOwed)}</td>
-                <td>{formatNumber(totals.tips)}</td>
-                <td>{formatNumber(totals.others)}</td>
-                <td>{formatNumber(totals.overallTotal)}</td>
-                <td>{formatNumber(finalAmd)}</td>
+                <th scope="row" className="weekly-day-cell">TOTAL</th>
+                <td className="weekly-total-number">{formatOrDash(totalRow.weight)}</td>
+                <td className="weekly-total-placeholder">—</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.amountPaid)}</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.chopOwed)}</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.tips)}</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.others)}</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.overallTotal)}</td>
+                <td
+                  className={`weekly-total-number weekly-total-amd ${
+                    totalRow.amd !== null && totalRow.amd < 0 ? 'weekly-negative' : ''
+                  }`.trim()}
+                >
+                  {formatOrDash(totalRow.amd)}
+                </td>
+                <td className="weekly-total-placeholder">—</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.weightTaken)}</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.refineryReturn)}</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <div className="weekly-reconciliation" aria-label="Reconciliation">
-          <div className="weekly-reconciliation-row">
-            <span>OVERALL TOTAL + REMAINING BALANCE</span>
-            <strong>{formatNumber(grandTotal)}</strong>
-          </div>
-          <div className="weekly-reconciliation-row weekly-reconciliation-row--check">
-            <span>CAPITAL + TOTAL TIPS</span>
-            <strong>{formatNumber(capitalPlusTips)}</strong>
+        <div className="weekly-footer">
+          <p className="weekly-footer-note">
+            <span className="weekly-footer-swatch" aria-hidden="true" />
+            Shaded cells are auto-calculated. Refinery fields unlock when Refinery Visit is YES.
+          </p>
+
+          <div
+            className="weekly-grand-total"
+            role="group"
+            aria-label="Weekly grand total reconciliation"
+          >
+            <div className="weekly-grand-total-copy">
+              <span className="weekly-grand-total-label">TOTAL</span>
+              <span className="weekly-grand-total-caption">
+                {lastActiveRow ? `${lastActiveRow.day} reconciliation` : 'Last-day reconciliation'}
+                {' · '}Overall Total + AMD + Chop Owed + Tips
+              </span>
+            </div>
+            <strong className={grandTotal < 0 ? 'weekly-negative' : ''}>
+              {formatLedgerNumber(grandTotal)}
+            </strong>
           </div>
         </div>
       </section>
