@@ -521,7 +521,7 @@ test('weekly expenses are calculated from database records and saved entries rem
   let savedEntry = null;
   pool.query = async (sql, values) => {
     if (sql.includes('FROM workspace_settings s')) {
-      return { rows: [{ capital: '500000.00' }] };
+      return { rows: [{ capital: '500000.00', default_price_per_pound: '900.00' }] };
     }
     if (sql.includes('FROM weekly_expense_daily_totals')) {
       assert.deepEqual(values, ['00000000-0000-4000-8000-000000000001', '2026-01-05']);
@@ -530,7 +530,7 @@ test('weekly expenses are calculated from database records and saved entries rem
           {
             day_index: 0,
             weight_g: '465.6667',
-            amount_paid: '52387.00',
+            amount_paid: '99999.00',
             chop_owed: '100.00',
             tips: '23.00',
             others: '5.00',
@@ -564,30 +564,31 @@ test('weekly expenses are calculated from database records and saved entries rem
   const { server, baseUrl, adminToken, adminCookie } = await createTestServer(pool);
   t.after(() => server.close());
 
-  const getResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05?throughDay=1`, {
+  const getResponse = await fetch(`${baseUrl}/api/weekly-expenses/2026-01-05?throughDay=6`, {
     headers: adminHeaders(adminToken, adminCookie),
   });
   assert.equal(getResponse.status, 200);
   const loaded = await getResponse.json();
   assert.equal(loaded.capital, 500000);
-  assert.equal(loaded.throughDay, 1);
-  assert.equal(loaded.entries.length, 2);
+  assert.equal(loaded.pricePerGram, 900);
+  assert.equal(loaded.throughDay, 6);
+  assert.equal(loaded.entries.length, 7);
   assert.equal(loaded.entries[0].weight, 465.6667);
+  assert.equal(loaded.entries[0].pricePerGram, 900);
   assert.equal(loaded.entries[0].amountPaid, 52387);
+  assert.equal(loaded.entries[0].chopOwed, 100);
   assert.equal(loaded.entries[0].tips, 23);
-  assert.equal(loaded.entries[0].overallTotal, 52492);
-  assert.equal(loaded.entries[0].amd, 447531);
+  assert.equal(loaded.entries[0].others, 5);
+  assert.equal(loaded.entries[0].overallTotal, 52392);
+  assert.equal(loaded.entries[1].weight, 440);
+  assert.equal(loaded.entries[1].amountPaid, 49500);
   assert.equal(loaded.entries[1].chopOwed, 0);
   assert.equal(loaded.entries[1].overallTotal, 49500);
-  assert.equal(loaded.totals.weight, 905.6667);
-  assert.equal(loaded.totals.amountPaid, 101887);
-  assert.equal(loaded.totals.chopOwed, 100);
-  assert.equal(loaded.totals.tips, 33);
-  assert.equal(loaded.totals.others, 5);
-  assert.equal(loaded.totals.overallTotal, 101992);
-  assert.equal(loaded.finalAmd, 398041);
-  assert.equal(loaded.grandTotal, 500033);
-  assert.equal(loaded.capitalPlusTips, 500033);
+  assert.equal(loaded.entries[2].weight, null);
+  assert.equal(loaded.entries[2].pricePerGram, 900);
+  assert.equal(loaded.entries[2].amountPaid, null);
+  assert.equal(loaded.entries[2].overallTotal, null);
+  assert.equal(loaded.entries[6].weight, null);
 
   const invalidDayResponse = await fetch(
     `${baseUrl}/api/weekly-expenses/2026-01-05?throughDay=9`,

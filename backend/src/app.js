@@ -1555,7 +1555,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     try {
       const [settingsResult, dailyResult] = await Promise.all([
         pool.query(
-          `SELECT s.capital
+          `SELECT s.capital, s.default_price_per_pound
            FROM workspace_settings s
            WHERE s.workspace_id = $1`,
           [WORKSPACE_ID]
@@ -1568,60 +1568,58 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       ]);
 
       const capital = Number(settingsResult.rows[0]?.capital ?? 0);
+      const pricePerGram = Number(settingsResult.rows[0]?.default_price_per_pound ?? 0);
       const dailyByDay = new Map(
         dailyResult.rows.map((row) => [Number(row.day_index), row])
       );
       const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
       const roundWeight = (value) => Math.round(Number(value) * 10000) / 10000;
       const entries = [];
-      const totals = {
-        weight: 0,
-        amountPaid: 0,
-        chopOwed: 0,
-        tips: 0,
-        others: 0,
-        overallTotal: 0,
-      };
-      let runningBalance = capital;
 
       for (let dayIndex = 0; dayIndex <= throughDay; dayIndex += 1) {
         const row = dailyByDay.get(dayIndex);
-        const weight = roundWeight(row?.weight_g ?? 0);
-        const amountPaid = roundMoney(row?.amount_paid ?? 0);
-        const chopOwed = Math.max(0, roundMoney(row?.chop_owed ?? 0));
-        const tips = roundMoney(row?.tips ?? 0);
-        const others = roundMoney(row?.others ?? 0);
-        const overallTotal = roundMoney(amountPaid + chopOwed + others);
-        runningBalance = roundMoney(runningBalance - overallTotal + tips);
+
+        // Days without records stay empty (null) so the ledger can distinguish
+        // an untouched day from a day whose totals genuinely equal zero.
+        if (!row) {
+          entries.push({
+            dayIndex,
+            weight: null,
+            pricePerGram,
+            amountPaid: null,
+            chopOwed: null,
+            tips: null,
+            others: null,
+            overallTotal: null,
+          });
+          continue;
+        }
+
+        const weight = roundWeight(row.weight_g ?? 0);
+        const chopOwed = Math.max(0, roundMoney(row.chop_owed ?? 0));
+        const tips = roundMoney(row.tips ?? 0);
+        const others = roundMoney(row.others ?? 0);
+        const amountPaid = Math.floor((weight / 8) * pricePerGram);
+        const overallTotal = roundMoney(amountPaid + others);
 
         entries.push({
           dayIndex,
           weight,
+          pricePerGram,
           amountPaid,
           chopOwed,
           tips,
           others,
           overallTotal,
-          amd: runningBalance,
         });
-        totals.weight = roundWeight(totals.weight + weight);
-        totals.amountPaid = roundMoney(totals.amountPaid + amountPaid);
-        totals.chopOwed = roundMoney(totals.chopOwed + chopOwed);
-        totals.tips = roundMoney(totals.tips + tips);
-        totals.others = roundMoney(totals.others + others);
-        totals.overallTotal = roundMoney(totals.overallTotal + overallTotal);
       }
 
-      const finalAmd = runningBalance;
       response.json({
         weekStart,
         capital,
+        pricePerGram,
         throughDay,
         entries,
-        totals,
-        finalAmd,
-        grandTotal: roundMoney(totals.overallTotal + finalAmd),
-        capitalPlusTips: roundMoney(capital + totals.tips),
       });
     } catch (error) {
       next(error);

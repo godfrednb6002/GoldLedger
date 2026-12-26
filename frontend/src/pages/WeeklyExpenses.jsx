@@ -1,16 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { apiRequest } from '../data/api.js';
+import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import {
   applyRowFieldChange,
+  buildFallbackEntriesFromRecords,
+  buildSourceRowsFromApi,
   computeLedger,
-  createClearedWeek,
-  createEmptyRow,
-  createSampleState,
+  createEmptyRefineryRow,
+  createEmptyRefineryRows,
   formatEditableValue,
   formatLedgerNumber,
+  formatWeekRange,
+  getDayIndexForDate,
+  getWeekKeyForDate,
+  getWeekRefineryRows,
   loadLedgerState,
+  localDateKey,
+  parseDateKey,
   parseLedgerNumber,
   sanitizeNumericInput,
   saveLedgerState,
+  updateWeekRefinery,
 } from '../data/weeklyLedger.js';
 
 /**
@@ -57,41 +67,156 @@ const calculatedCellClass = (value, extra = '') =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const formatOrDash = (value) => (value === null ? '—' : formatLedgerNumber(value));
+const formatOrDash = (value, maximumFractionDigits = 2) =>
+  value === null ? '—' : formatLedgerNumber(value, maximumFractionDigits);
+
+const formatFetched = (value, maximumFractionDigits = 2) =>
+  value === null ? (
+    <span className="weekly-empty-value">—</span>
+  ) : (
+    formatLedgerNumber(value, maximumFractionDigits)
+  );
 
 export default function WeeklyExpenses() {
+  const { records, settings } = useWorkspaceData();
   const [ledger, setLedger] = useState(loadLedgerState);
+  const [todayKey, setTodayKey] = useState(() => localDateKey(new Date()));
+  const [dbData, setDbData] = useState({ weekKey: null, pricePerGram: null, entries: [] });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isFetching, setIsFetching] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadToken, setReloadToken] = useState(0);
+  const loadedWeekRef = useRef(null);
 
+  const todayDate = useMemo(() => parseDateKey(todayKey), [todayKey]);
+  const weekKey = useMemo(() => getWeekKeyForDate(todayDate), [todayDate]);
+  const todayIndex = getDayIndexForDate(todayDate);
+  const weekRangeLabel = useMemo(() => formatWeekRange(weekKey), [weekKey]);
+  const fallbackPricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
+
+  // Persist editable local fields (capital + refinery inputs per week).
   useEffect(() => {
     saveLedgerState(ledger);
   }, [ledger]);
 
+  // Keep the row highlight / week start aligned with the current local day.
+  useEffect(() => {
+    const syncToday = () => {
+      const nextKey = localDateKey(new Date());
+      setTodayKey((previous) => (previous === nextKey ? previous : nextKey));
+    };
+    const interval = window.setInterval(syncToday, 30000);
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
+
+  // Fetch this week's database totals. The workspace context keeps records and
+  // settings fresh (including pending offline edits), so re-run whenever those
+  // change to keep the day rows up to date.
+  useEffect(() => {
+    let active = true;
+    const isNewWeek = loadedWeekRef.current !== weekKey;
+    if (isNewWeek) setIsLoading(true);
+    setIsFetching(true);
+
+    const loadWeeklyData = async () => {
+      try {
+        const result = await apiRequest(`/api/weekly-expenses/${weekKey}?throughDay=6`);
+        if (!active) return;
+        setDbData({
+          weekKey,
+          pricePerGram: parseLedgerNumber(result?.pricePerGram) ?? fallbackPricePerGram,
+          entries: Array.isArray(result?.entries) ? result.entries : [],
+        });
+        loadedWeekRef.current = weekKey;
+        setError('');
+      } catch (loadError) {
+        if (!active) return;
+        // Keep the ledger useful offline by deriving the same daily totals from
+        // the cached workspace records.
+        const fallback = buildFallbackEntriesFromRecords(
+          records,
+          weekKey,
+          fallbackPricePerGram
+        );
+        setDbData({ weekKey, ...fallback });
+        loadedWeekRef.current = weekKey;
+        setError(`Showing cached workspace data. Live database sync is unavailable (${loadError.message}).`);
+      } finally {
+        if (active) {
+          setIsLoading(false);
+          setIsFetching(false);
+        }
+      }
+    };
+
+    void loadWeeklyData();
+    return () => {
+      active = false;
+    };
+  }, [weekKey, reloadToken, records, settings, fallbackPricePerGram]);
+
+  const refineryRows = useMemo(
+    () => getWeekRefineryRows(ledger, weekKey),
+    [ledger, weekKey]
+  );
+
+  const activeDbData = useMemo(
+    () =>
+      dbData.weekKey === weekKey
+        ? dbData
+        : { weekKey, pricePerGram: fallbackPricePerGram, entries: [] },
+    [dbData, weekKey, fallbackPricePerGram]
+  );
+
+  const sourceRows = useMemo(
+    () => buildSourceRowsFromApi(activeDbData, refineryRows, fallbackPricePerGram),
+    [activeDbData, refineryRows, fallbackPricePerGram]
+  );
+
   const computed = useMemo(
-    () => computeLedger(ledger.capital, ledger.rows),
-    [ledger]
+    () => computeLedger(ledger.capital, sourceRows),
+    [ledger.capital, sourceRows]
   );
 
   const updateCapital = (value) => {
     setLedger((previous) => ({ ...previous, capital: value }));
   };
 
-  const updateRow = (rowIndex, field, value) => {
-    setLedger((previous) => ({
-      ...previous,
-      rows: previous.rows.map((row, index) =>
+  const updateRefinery = (rowIndex, field, value) => {
+    setLedger((previous) => {
+      const currentRows = getWeekRefineryRows(previous, weekKey);
+      const nextRows = currentRows.map((row, index) =>
         index === rowIndex ? applyRowFieldChange(row, field, value) : row
-      ),
-    }));
+      );
+      return updateWeekRefinery(previous, weekKey, nextRows);
+    });
   };
 
-  const resetToSample = () => setLedger(createSampleState());
+  const refreshFromDatabase = () => {
+    setReloadToken((token) => token + 1);
+  };
 
-  const clearWeek = () => {
-    // Keep the current capital, clear only the seven day rows.
-    setLedger((previous) => createClearedWeek(previous.capital));
+  const clearWeekInputs = () => {
+    setLedger((previous) =>
+      updateWeekRefinery(previous, weekKey, createEmptyRefineryRows())
+    );
   };
 
   const { totalRow, lastActiveRow, grandTotal } = computed;
+
+  const statusText = error
+    ? 'Offline cache in use'
+    : isLoading
+    ? 'Loading this week from database...'
+    : isFetching
+    ? 'Refreshing from database...'
+    : 'Live from database · refinery inputs save locally';
 
   return (
     <main className="dashboard-content">
@@ -99,7 +224,9 @@ export default function WeeklyExpenses() {
         <div className="weekly-banner">
           <div className="weekly-banner-copy">
             <h2 className="weekly-banner-title">WEEKLY EXPENSES</h2>
-            <span className="weekly-status">Edits auto-save on this device</span>
+            <span className="weekly-status">
+              {weekRangeLabel} · {statusText}
+            </span>
           </div>
 
           <div className="weekly-banner-actions">
@@ -118,20 +245,28 @@ export default function WeeklyExpenses() {
               <button
                 type="button"
                 className="weekly-action-btn"
-                onClick={resetToSample}
+                onClick={refreshFromDatabase}
+                disabled={isFetching}
               >
-                Reset to Sample Data
+                {isFetching ? 'Refreshing...' : 'Refresh Data'}
               </button>
               <button
                 type="button"
                 className="weekly-action-btn weekly-action-btn--ghost"
-                onClick={clearWeek}
+                onClick={clearWeekInputs}
+                title="Clears Refinery Visit, Weight Taken, and Refinery Return for this week"
               >
                 Clear Week
               </button>
             </div>
           </div>
         </div>
+
+        {error && (
+          <p className="weekly-sync-notice" role="status">
+            {error}
+          </p>
+        )}
 
         <div
           className="weekly-table-wrap"
@@ -158,58 +293,50 @@ export default function WeeklyExpenses() {
             </thead>
             <tbody>
               {computed.rows.map((row) => {
-                const rawRow = ledger.rows[row.index] ?? createEmptyRow();
+                const rawRefinery = refineryRows[row.index] ?? createEmptyRefineryRow();
                 const refineryActive = row.refineryVisit === 'YES';
                 const refineryFieldTitle = refineryActive
                   ? undefined
                   : 'Set Refinery Visit to YES to enable';
+                const isToday = row.index === todayIndex;
 
                 return (
-                  <tr key={row.day} className={row.isActive ? '' : 'weekly-row-inactive'}>
-                    <th scope="row" className="weekly-day-cell">{row.day}</th>
+                  <tr
+                    key={row.day}
+                    className={[
+                      row.isActive ? '' : 'weekly-row-inactive',
+                      isToday ? 'weekly-row--today' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    <th scope="row" className="weekly-day-cell">
+                      <span className="weekly-day-label">{row.day}</span>
+                      {isToday && <span className="weekly-today-badge">TODAY</span>}
+                    </th>
 
-                    <td className="weekly-edit-cell">
-                      <NumberField
-                        value={rawRow.weight}
-                        onChange={(value) => updateRow(row.index, 'weight', value)}
-                        ariaLabel={`${row.day} Total Weight (g)`}
-                      />
+                    <td className="weekly-fetched-cell">
+                      {formatFetched(row.weight, 4)}
                     </td>
 
-                    <td className="weekly-edit-cell">
-                      <NumberField
-                        value={rawRow.pricePerGram}
-                        onChange={(value) => updateRow(row.index, 'pricePerGram', value)}
-                        ariaLabel={`${row.day} Price Per Gram`}
-                      />
+                    <td className="weekly-fetched-cell">
+                      {formatFetched(row.pricePerGram)}
                     </td>
 
                     <td className={calculatedCellClass(row.amountPaid, 'weekly-paid-cell')}>
                       {row.amountPaid === null ? '' : formatLedgerNumber(row.amountPaid)}
                     </td>
 
-                    <td className="weekly-edit-cell">
-                      <NumberField
-                        value={rawRow.chopOwed}
-                        onChange={(value) => updateRow(row.index, 'chopOwed', value)}
-                        ariaLabel={`${row.day} Total Chop Owed`}
-                      />
+                    <td className="weekly-fetched-cell">
+                      {formatFetched(row.chopOwed)}
                     </td>
 
-                    <td className="weekly-edit-cell">
-                      <NumberField
-                        value={rawRow.tips}
-                        onChange={(value) => updateRow(row.index, 'tips', value)}
-                        ariaLabel={`${row.day} Total Tips`}
-                      />
+                    <td className="weekly-fetched-cell">
+                      {formatFetched(row.tips)}
                     </td>
 
-                    <td className="weekly-edit-cell">
-                      <NumberField
-                        value={rawRow.others}
-                        onChange={(value) => updateRow(row.index, 'others', value)}
-                        ariaLabel={`${row.day} Total Others`}
-                      />
+                    <td className="weekly-fetched-cell">
+                      {formatFetched(row.others)}
                     </td>
 
                     <td className={calculatedCellClass(row.overallTotal)}>
@@ -226,7 +353,7 @@ export default function WeeklyExpenses() {
                         value={row.refineryVisit}
                         aria-label={`${row.day} Refinery Visit`}
                         onChange={(event) =>
-                          updateRow(row.index, 'refineryVisit', event.target.value)
+                          updateRefinery(row.index, 'refineryVisit', event.target.value)
                         }
                       >
                         <option value="">—</option>
@@ -239,8 +366,8 @@ export default function WeeklyExpenses() {
                       className={`weekly-edit-cell ${refineryActive ? '' : 'weekly-refinery-cell--inactive'}`.trim()}
                     >
                       <NumberField
-                        value={rawRow.weightTaken}
-                        onChange={(value) => updateRow(row.index, 'weightTaken', value)}
+                        value={rawRefinery.weightTaken}
+                        onChange={(value) => updateRefinery(row.index, 'weightTaken', value)}
                         ariaLabel={`${row.day} Weight Taken`}
                         disabled={!refineryActive}
                         title={refineryFieldTitle}
@@ -251,8 +378,8 @@ export default function WeeklyExpenses() {
                       className={`weekly-edit-cell ${refineryActive ? '' : 'weekly-refinery-cell--inactive'}`.trim()}
                     >
                       <NumberField
-                        value={rawRow.refineryReturn}
-                        onChange={(value) => updateRow(row.index, 'refineryReturn', value)}
+                        value={rawRefinery.refineryReturn}
+                        onChange={(value) => updateRefinery(row.index, 'refineryReturn', value)}
                         ariaLabel={`${row.day} Refinery Return`}
                         disabled={!refineryActive}
                         title={refineryFieldTitle}
@@ -264,7 +391,7 @@ export default function WeeklyExpenses() {
 
               <tr className="weekly-total-row">
                 <th scope="row" className="weekly-day-cell">TOTAL</th>
-                <td className="weekly-total-number">{formatOrDash(totalRow.weight)}</td>
+                <td className="weekly-total-number">{formatOrDash(totalRow.weight, 4)}</td>
                 <td className="weekly-total-placeholder">—</td>
                 <td className="weekly-total-number">{formatOrDash(totalRow.amountPaid)}</td>
                 <td className="weekly-total-number">{formatOrDash(totalRow.chopOwed)}</td>
@@ -289,7 +416,8 @@ export default function WeeklyExpenses() {
         <div className="weekly-footer">
           <p className="weekly-footer-note">
             <span className="weekly-footer-swatch" aria-hidden="true" />
-            Shaded cells are auto-calculated. Refinery fields unlock when Refinery Visit is YES.
+            Shaded cells are auto-calculated. Weight, price per gram, chop owed, tips, and
+            others sync from records &amp; settings.
           </p>
 
           <div

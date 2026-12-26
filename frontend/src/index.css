@@ -3278,8 +3278,23 @@ button {
   outline-offset: 2px;
 }
 
+.weekly-action-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 .weekly-action-btn--ghost {
   background-color: transparent;
+}
+
+.weekly-sync-notice {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  background-color: rgba(251, 191, 36, 0.08);
+  color: #fbbf24;
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 
 .weekly-table-wrap {
@@ -3379,8 +3394,52 @@ button {
   color: var(--text-secondary) !important;
 }
 
-.weekly-table tbody tr:not(.weekly-total-row):hover .weekly-day-cell {
+.weekly-table tbody tr:not(.weekly-total-row):not(.weekly-row--today):hover .weekly-day-cell {
   background-color: #181818;
+}
+
+.weekly-day-label {
+  display: block;
+}
+
+.weekly-today-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  line-height: 1.45;
+}
+
+.weekly-row--today > td,
+.weekly-row--today > th {
+  background-color: #191c12;
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--bg-panel));
+}
+
+.weekly-row--today .weekly-day-cell {
+  background-color: #191c12;
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--bg-panel));
+  box-shadow: inset 3px 0 0 var(--accent), 1px 0 0 var(--border-subtle);
+  color: var(--accent) !important;
+}
+
+.weekly-fetched-cell {
+  padding-right: 10px;
+  background-color: rgba(255, 255, 255, 0.012);
+  color: var(--text-primary) !important;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.weekly-empty-value {
+  color: var(--text-muted);
 }
 
 .weekly-edit-cell {
@@ -3462,6 +3521,10 @@ button {
 
 .weekly-row-inactive .weekly-day-cell {
   color: var(--text-secondary) !important;
+}
+
+.weekly-row--today .weekly-day-cell {
+  color: var(--accent) !important;
 }
 
 .weekly-refinery-cell--inactive .weekly-input {
