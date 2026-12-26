@@ -279,7 +279,6 @@ export default function WeeklyExpenses() {
               <tr>
                 <th scope="col" className="weekly-day-cell">Day</th>
                 <th scope="col">Total Weight (g)</th>
-                <th scope="col">Price Per Gram</th>
                 <th scope="col">Total Amount Paid</th>
                 <th scope="col">Total Chop Owed</th>
                 <th scope="col">Total Tips</th>
@@ -317,10 +316,6 @@ export default function WeeklyExpenses() {
 
                     <td className="weekly-fetched-cell">
                       {formatFetched(row.weight, 4)}
-                    </td>
-
-                    <td className="weekly-fetched-cell">
-                      {formatFetched(row.pricePerGram)}
                     </td>
 
                     <td className={calculatedCellClass(row.amountPaid, 'weekly-paid-cell')}>
@@ -392,7 +387,6 @@ export default function WeeklyExpenses() {
               <tr className="weekly-total-row">
                 <th scope="row" className="weekly-day-cell">TOTAL</th>
                 <td className="weekly-total-number">{formatOrDash(totalRow.weight, 4)}</td>
-                <td className="weekly-total-placeholder">—</td>
                 <td className="weekly-total-number">{formatOrDash(totalRow.amountPaid)}</td>
                 <td className="weekly-total-number">{formatOrDash(totalRow.chopOwed)}</td>
                 <td className="weekly-total-number">{formatOrDash(totalRow.tips)}</td>
@@ -416,8 +410,8 @@ export default function WeeklyExpenses() {
         <div className="weekly-footer">
           <p className="weekly-footer-note">
             <span className="weekly-footer-swatch" aria-hidden="true" />
-            Shaded cells are auto-calculated. Weight, price per gram, chop owed, tips, and
-            others sync from records &amp; settings.
+            Shaded cells are auto-calculated. Weight, chop owed, tips, and others sync from
+            records &amp; settings.
           </p>
 
           <div
