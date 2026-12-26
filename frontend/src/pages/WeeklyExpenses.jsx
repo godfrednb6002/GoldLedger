@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { apiRequest } from '../data/api.js';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import {
@@ -22,6 +22,64 @@ import {
   saveLedgerState,
   updateWeekRefinery,
 } from '../data/weeklyLedger.js';
+import { EyeIcon, EyeOffIcon, RedoIcon, UndoIcon } from '../components/Icons.jsx';
+
+const HISTORY_LIMIT = 50;
+const COALESCE_WINDOW_MS = 700;
+
+const createInitialHistory = () => ({
+  past: [],
+  present: loadLedgerState(),
+  future: [],
+  lastKey: null,
+  lastTime: 0,
+});
+
+function ledgerHistoryReducer(state, action) {
+  switch (action.type) {
+    case 'edit': {
+      const nextPresent = action.updater(state.present);
+      if (nextPresent === state.present) return state;
+      const shouldCoalesce =
+        Boolean(action.coalesceKey) &&
+        state.lastKey === action.coalesceKey &&
+        action.now - state.lastTime < COALESCE_WINDOW_MS;
+      return {
+        past: shouldCoalesce
+          ? state.past
+          : [...state.past, state.present].slice(-HISTORY_LIMIT),
+        present: nextPresent,
+        future: [],
+        lastKey: action.coalesceKey ?? null,
+        lastTime: action.now,
+      };
+    }
+    case 'undo': {
+      if (!state.past.length) return state;
+      const previous = state.past[state.past.length - 1];
+      return {
+        past: state.past.slice(0, -1),
+        present: previous,
+        future: [state.present, ...state.future].slice(0, HISTORY_LIMIT),
+        lastKey: null,
+        lastTime: 0,
+      };
+    }
+    case 'redo': {
+      if (!state.future.length) return state;
+      const [next, ...remaining] = state.future;
+      return {
+        past: [...state.past, state.present].slice(-HISTORY_LIMIT),
+        present: next,
+        future: remaining,
+        lastKey: null,
+        lastTime: 0,
+      };
+    }
+    default:
+      return state;
+  }
+}
 
 /**
  * Numeric input that shows the raw value while focused (so typing and
@@ -67,19 +125,28 @@ const calculatedCellClass = (value, extra = '') =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const formatOrDash = (value, maximumFractionDigits = 2) =>
-  value === null ? '—' : formatLedgerNumber(value, maximumFractionDigits);
+const hiddenAmount = () => <span className="weekly-hidden-value">••••••</span>;
 
-const formatFetched = (value, maximumFractionDigits = 2) =>
-  value === null ? (
-    <span className="weekly-empty-value">—</span>
-  ) : (
-    formatLedgerNumber(value, maximumFractionDigits)
-  );
+const formatFetched = (value, maximumFractionDigits = 2, hidden = false) => {
+  if (value === null) {
+    return <span className="weekly-empty-value">—</span>;
+  }
+  return hidden ? hiddenAmount() : formatLedgerNumber(value, maximumFractionDigits);
+};
+
+const formatOrDash = (value, maximumFractionDigits = 2, hidden = false) => {
+  if (value === null) return '—';
+  return hidden ? hiddenAmount() : formatLedgerNumber(value, maximumFractionDigits);
+};
 
 export default function WeeklyExpenses() {
-  const { records, settings } = useWorkspaceData();
-  const [ledger, setLedger] = useState(loadLedgerState);
+  const { records, settings, hiddenValues, toggleHiddenValue } = useWorkspaceData();
+  const [history, dispatchHistory] = useReducer(
+    ledgerHistoryReducer,
+    undefined,
+    createInitialHistory
+  );
+  const ledger = history.present;
   const [todayKey, setTodayKey] = useState(() => localDateKey(new Date()));
   const [dbData, setDbData] = useState({ weekKey: null, pricePerGram: null, entries: [] });
   const [isLoading, setIsLoading] = useState(true);
@@ -93,6 +160,8 @@ export default function WeeklyExpenses() {
   const todayIndex = getDayIndexForDate(todayDate);
   const weekRangeLabel = useMemo(() => formatWeekRange(weekKey), [weekKey]);
   const fallbackPricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
+  const capitalHidden = Boolean(hiddenValues?.capital);
+  const expensesHidden = Boolean(hiddenValues?.weeklyExpenses);
 
   // Persist editable local fields (capital + refinery inputs per week).
   useEffect(() => {
@@ -184,26 +253,49 @@ export default function WeeklyExpenses() {
     [ledger.capital, sourceRows]
   );
 
+  const editLedger = (updater, coalesceKey = null) => {
+    dispatchHistory({
+      type: 'edit',
+      updater,
+      coalesceKey,
+      now: Date.now(),
+    });
+  };
+
   const updateCapital = (value) => {
-    setLedger((previous) => ({ ...previous, capital: value }));
+    editLedger(
+      (previous) =>
+        String(previous.capital ?? '') === String(value ?? '')
+          ? previous
+          : { ...previous, capital: value },
+      'capital'
+    );
   };
 
   const updateRefinery = (rowIndex, field, value) => {
-    setLedger((previous) => {
+    const coalesceKey = field === 'refineryVisit' ? null : `refinery-${rowIndex}-${field}`;
+    editLedger((previous) => {
       const currentRows = getWeekRefineryRows(previous, weekKey);
+      const currentRow = currentRows[rowIndex] ?? createEmptyRefineryRow();
+      if (String(currentRow[field] ?? '') === String(value ?? '')) return previous;
       const nextRows = currentRows.map((row, index) =>
         index === rowIndex ? applyRowFieldChange(row, field, value) : row
       );
       return updateWeekRefinery(previous, weekKey, nextRows);
-    });
+    }, coalesceKey);
   };
+
+  const undoLedger = () => dispatchHistory({ type: 'undo' });
+  const redoLedger = () => dispatchHistory({ type: 'redo' });
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
 
   const refreshFromDatabase = () => {
     setReloadToken((token) => token + 1);
   };
 
   const clearWeekInputs = () => {
-    setLedger((previous) =>
+    editLedger((previous) =>
       updateWeekRefinery(previous, weekKey, createEmptyRefineryRows())
     );
   };
@@ -230,18 +322,70 @@ export default function WeeklyExpenses() {
           </div>
 
           <div className="weekly-banner-actions">
-            <label className="weekly-capital-field">
+            <div className="weekly-capital-field">
               <span>CAPITAL</span>
-              <NumberField
-                value={ledger.capital}
-                onChange={updateCapital}
-                className="weekly-capital-input"
-                ariaLabel="Capital"
-                placeholder="0"
-              />
-            </label>
+              {capitalHidden ? (
+                <span
+                  className="weekly-input weekly-capital-input weekly-capital-masked"
+                  aria-label="Capital hidden"
+                >
+                  ••••••
+                </span>
+              ) : (
+                <NumberField
+                  value={ledger.capital}
+                  onChange={updateCapital}
+                  className="weekly-capital-input"
+                  ariaLabel="Capital"
+                  placeholder="0"
+                />
+              )}
+              <button
+                type="button"
+                className="weekly-icon-btn"
+                aria-label={capitalHidden ? 'Show capital' : 'Hide capital'}
+                title={capitalHidden ? 'Show capital' : 'Hide capital'}
+                aria-pressed={capitalHidden}
+                onClick={() => toggleHiddenValue('capital')}
+              >
+                {capitalHidden ? <EyeOffIcon /> : <EyeIcon />}
+              </button>
+            </div>
 
             <div className="weekly-action-group">
+              <button
+                type="button"
+                className="weekly-action-btn weekly-action-btn--ghost"
+                onClick={undoLedger}
+                disabled={!canUndo}
+                aria-label="Undo last edit"
+                title="Undo last edit"
+              >
+                <UndoIcon />
+                Undo
+              </button>
+              <button
+                type="button"
+                className="weekly-action-btn weekly-action-btn--ghost"
+                onClick={redoLedger}
+                disabled={!canRedo}
+                aria-label="Redo last edit"
+                title="Redo last edit"
+              >
+                <RedoIcon />
+                Redo
+              </button>
+              <button
+                type="button"
+                className="weekly-action-btn"
+                onClick={() => toggleHiddenValue('weeklyExpenses')}
+                aria-label={expensesHidden ? 'Show weekly expenses' : 'Hide weekly expenses'}
+                title={expensesHidden ? 'Show weekly expenses' : 'Hide weekly expenses'}
+                aria-pressed={expensesHidden}
+              >
+                {expensesHidden ? <EyeOffIcon /> : <EyeIcon />}
+                {expensesHidden ? 'Show Expenses' : 'Hide Expenses'}
+              </button>
               <button
                 type="button"
                 className="weekly-action-btn"
@@ -275,6 +419,11 @@ export default function WeeklyExpenses() {
           tabIndex={0}
         >
           <table className="weekly-table">
+            <colgroup>
+              {Array.from({ length: 11 }, (_, index) => (
+                <col key={index} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col" className="weekly-day-cell">Day</th>
@@ -319,27 +468,37 @@ export default function WeeklyExpenses() {
                     </td>
 
                     <td className={calculatedCellClass(row.amountPaid, 'weekly-paid-cell')}>
-                      {row.amountPaid === null ? '' : formatLedgerNumber(row.amountPaid)}
+                      {row.amountPaid === null
+                        ? ''
+                        : expensesHidden
+                        ? hiddenAmount()
+                        : formatLedgerNumber(row.amountPaid)}
                     </td>
 
                     <td className="weekly-fetched-cell">
-                      {formatFetched(row.chopOwed)}
+                      {formatFetched(row.chopOwed, 2, expensesHidden)}
                     </td>
 
                     <td className="weekly-fetched-cell">
-                      {formatFetched(row.tips)}
+                      {formatFetched(row.tips, 2, expensesHidden)}
                     </td>
 
                     <td className="weekly-fetched-cell">
-                      {formatFetched(row.others)}
+                      {formatFetched(row.others, 2, expensesHidden)}
                     </td>
 
                     <td className={calculatedCellClass(row.overallTotal)}>
-                      {formatLedgerNumber(row.overallTotal)}
+                      {expensesHidden
+                        ? hiddenAmount()
+                        : formatLedgerNumber(row.overallTotal)}
                     </td>
 
                     <td className={calculatedCellClass(row.amd, 'weekly-amd-cell')}>
-                      {row.amd === null ? '' : formatLedgerNumber(row.amd)}
+                      {row.amd === null
+                        ? ''
+                        : expensesHidden
+                        ? hiddenAmount()
+                        : formatLedgerNumber(row.amd)}
                     </td>
 
                     <td className="weekly-select-cell">
@@ -387,17 +546,27 @@ export default function WeeklyExpenses() {
               <tr className="weekly-total-row">
                 <th scope="row" className="weekly-day-cell">TOTAL</th>
                 <td className="weekly-total-number">{formatOrDash(totalRow.weight, 4)}</td>
-                <td className="weekly-total-number">{formatOrDash(totalRow.amountPaid)}</td>
-                <td className="weekly-total-number">{formatOrDash(totalRow.chopOwed)}</td>
-                <td className="weekly-total-number">{formatOrDash(totalRow.tips)}</td>
-                <td className="weekly-total-number">{formatOrDash(totalRow.others)}</td>
-                <td className="weekly-total-number">{formatOrDash(totalRow.overallTotal)}</td>
+                <td className="weekly-total-number">
+                  {formatOrDash(totalRow.amountPaid, 2, expensesHidden)}
+                </td>
+                <td className="weekly-total-number">
+                  {formatOrDash(totalRow.chopOwed, 2, expensesHidden)}
+                </td>
+                <td className="weekly-total-number">
+                  {formatOrDash(totalRow.tips, 2, expensesHidden)}
+                </td>
+                <td className="weekly-total-number">
+                  {formatOrDash(totalRow.others, 2, expensesHidden)}
+                </td>
+                <td className="weekly-total-number">
+                  {formatOrDash(totalRow.overallTotal, 2, expensesHidden)}
+                </td>
                 <td
                   className={`weekly-total-number weekly-total-amd ${
                     totalRow.amd !== null && totalRow.amd < 0 ? 'weekly-negative' : ''
                   }`.trim()}
                 >
-                  {formatOrDash(totalRow.amd)}
+                  {formatOrDash(totalRow.amd, 2, expensesHidden)}
                 </td>
                 <td className="weekly-total-placeholder">—</td>
                 <td className="weekly-total-number">{formatOrDash(totalRow.weightTaken)}</td>
@@ -426,8 +595,8 @@ export default function WeeklyExpenses() {
                 {' · '}Overall Total + AMD + Chop Owed + Tips
               </span>
             </div>
-            <strong className={grandTotal < 0 ? 'weekly-negative' : ''}>
-              {formatLedgerNumber(grandTotal)}
+            <strong className={grandTotal < 0 && !expensesHidden ? 'weekly-negative' : ''}>
+              {expensesHidden ? hiddenAmount() : formatLedgerNumber(grandTotal)}
             </strong>
           </div>
         </div>

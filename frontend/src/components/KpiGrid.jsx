@@ -1,6 +1,16 @@
+import { useMemo } from 'react';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { KPI_CARDS } from '../data/dashboardData.js';
-import { ArrowUpRightIcon } from './Icons.jsx';
+import {
+  buildFallbackEntriesFromRecords,
+  buildSourceRowsFromApi,
+  computeLedger,
+  getWeekKeyForDate,
+  getWeekRefineryRows,
+  loadLedgerState,
+  parseLedgerNumber,
+} from '../data/weeklyLedger.js';
+import { ArrowUpRightIcon, EyeIcon, EyeOffIcon } from './Icons.jsx';
 
 const GRAMS_PER_POUND = 453.592;
 
@@ -13,7 +23,7 @@ function formatWeight(lbs, unit) {
 }
 
 export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) {
-  const { records, settings } = useWorkspaceData();
+  const { records, settings, hiddenValues, toggleHiddenValue } = useWorkspaceData();
   const currency = (settings?.currency || 'GHS').trim() || 'GHS';
   const capital = Number(settings?.capital || 0);
   const todayKey = new Date().toDateString();
@@ -31,9 +41,24 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) 
     (total, record) => total + Number(record.weightLbs || 0),
     0
   );
-  const weekExpense = weekRecords
-    .filter((record) => record.category === 'payout')
-    .reduce((total, record) => total + Number(record.amountPaid || 0), 0);
+  // Weekly expense = capital - latest AMD from the current week's ledger.
+  const weekExpense = useMemo(() => {
+    const weekKey = getWeekKeyForDate(new Date());
+    const ledgerState = loadLedgerState();
+    const ledgerCapital = parseLedgerNumber(ledgerState.capital) ?? 0;
+    const pricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
+    const fallback = buildFallbackEntriesFromRecords(records, weekKey, pricePerGram);
+    const refineryRows = getWeekRefineryRows(ledgerState, weekKey);
+    const sourceRows = buildSourceRowsFromApi(
+      { ...fallback, pricePerGram },
+      refineryRows,
+      pricePerGram
+    );
+    const computed = computeLedger(ledgerCapital, sourceRows);
+    return computed.lastActiveRow
+      ? ledgerCapital - (computed.lastActiveRow.amd ?? 0)
+      : 0;
+  }, [records, settings?.pricePerPound]);
   const todayExpense = todayRecords
     .filter((record) => record.category === 'payout')
     .reduce((total, record) => total + Number(record.amountPaid || 0), 0);
@@ -68,8 +93,18 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) 
     <section className="kpi-grid" aria-label="Key Performance Indicators">
       {KPI_CARDS.map((card) => {
         const isWeightCard = card.id === 'today-weights';
-        const displayValue = cardValues[card.id] ?? card.value;
+        const sensitiveKey =
+          card.id === 'capital'
+            ? 'capital'
+            : card.id === 'weekly-expense'
+            ? 'weeklyExpenses'
+            : null;
+        const isHidden = sensitiveKey ? Boolean(hiddenValues?.[sensitiveKey]) : false;
+        const displayValue = isHidden
+          ? `${currency} ••••••`
+          : cardValues[card.id] ?? card.value;
         const displayDelta = cardDeltas[card.id] ?? card.delta;
+        const visibilityLabel = card.id === 'capital' ? 'capital' : 'weekly expenses';
 
         return (
           <article
@@ -90,6 +125,18 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) 
                     <option value="g">g</option>
                   </select>
                 )}
+                {sensitiveKey && (
+                  <button
+                    type="button"
+                    className="kpi-visibility-btn"
+                    aria-label={`${isHidden ? 'Show' : 'Hide'} ${visibilityLabel}`}
+                    title={`${isHidden ? 'Show' : 'Hide'} ${visibilityLabel}`}
+                    aria-pressed={isHidden}
+                    onClick={() => toggleHiddenValue(sensitiveKey)}
+                  >
+                    {isHidden ? <EyeOffIcon /> : <EyeIcon />}
+                  </button>
+                )}
                 {card.id === 'weekly-expense' && (
                   <button
                     type="button"
@@ -103,7 +150,9 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) 
               </div>
             </div>
             <div className="kpi-body">
-              <span className="kpi-value">{displayValue}</span>
+              <span className={`kpi-value ${isHidden ? 'kpi-value--hidden' : ''}`.trim()}>
+                {displayValue}
+              </span>
               <span className="kpi-delta">{displayDelta}</span>
             </div>
           </article>

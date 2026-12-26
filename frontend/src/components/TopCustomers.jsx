@@ -6,7 +6,7 @@ export default function TopCustomers({ weightUnit }) {
   const { workers } = useWorkspaceData();
   const topWorkers = [...workers]
     .sort((left, right) => right.weightLbs - left.weightLbs)
-    .slice(0, 6);
+    .slice(0, 3);
 
   return (
     <section className="panel customers-panel" aria-label="Top Workers">

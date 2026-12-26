@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Accounts from './Accounts.jsx';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
+import { EyeIcon, EyeOffIcon } from '../components/Icons.jsx';
 
 const DEFAULT_SETTINGS = {
   shopName: 'GoldLedger',
@@ -46,7 +47,10 @@ export default function Settings({ isAdmin }) {
     saveSettings,
     updateAccountName,
     connectivity,
+    hiddenValues,
+    toggleHiddenValue,
   } = useWorkspaceData();
+  const capitalHidden = Boolean(hiddenValues?.capital);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [profileName, setProfileName] = useState(user.name);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -264,11 +268,28 @@ export default function Settings({ isAdmin }) {
           </label>
 
           <label className="modal-field">
-            <span>Capital</span>
+            <span className="modal-label-row">
+              <span>Capital</span>
+              <button
+                type="button"
+                className="inline-visibility-btn"
+                aria-label={capitalHidden ? 'Show capital' : 'Hide capital'}
+                title={capitalHidden ? 'Show capital' : 'Hide capital'}
+                aria-pressed={capitalHidden}
+                onClick={(event) => {
+                  event.preventDefault();
+                  toggleHiddenValue('capital');
+                }}
+              >
+                {capitalHidden ? <EyeOffIcon /> : <EyeIcon />}
+              </button>
+            </span>
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              type={capitalHidden ? 'password' : 'number'}
+              inputMode="decimal"
+              autoComplete="off"
+              step={capitalHidden ? undefined : '0.01'}
+              min={capitalHidden ? undefined : '0'}
               value={settings.capital}
               onChange={(e) => updateField('capital', e.target.value)}
               disabled={!isAdmin}

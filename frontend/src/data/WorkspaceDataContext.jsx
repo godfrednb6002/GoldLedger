@@ -48,6 +48,33 @@ const CATEGORY_AMOUNT = {
 
 const newId = () => crypto.randomUUID();
 
+const VISIBILITY_STORAGE_KEY = 'goldledger.visibility.v1';
+const DEFAULT_HIDDEN_VALUES = { capital: false, weeklyExpenses: false };
+
+const loadHiddenValues = () => {
+  try {
+    if (typeof window === 'undefined') return { ...DEFAULT_HIDDEN_VALUES };
+    const stored = window.localStorage.getItem(VISIBILITY_STORAGE_KEY);
+    if (!stored) return { ...DEFAULT_HIDDEN_VALUES };
+    const parsed = JSON.parse(stored);
+    return {
+      capital: Boolean(parsed?.capital),
+      weeklyExpenses: Boolean(parsed?.weeklyExpenses),
+    };
+  } catch {
+    return { ...DEFAULT_HIDDEN_VALUES };
+  }
+};
+
+const saveHiddenValues = (hiddenValues) => {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(VISIBILITY_STORAGE_KEY, JSON.stringify(hiddenValues));
+  } catch {
+    // Visibility preferences are non-critical; keep working in memory.
+  }
+};
+
 const initialsFor = (name) =>
   name.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
 
@@ -161,12 +188,22 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
   const [connectivity, setConnectivity] = useState('checking');
   const [isReady, setIsReady] = useState(false);
   const [storageError, setStorageError] = useState('');
+  const [hiddenValues, setHiddenValues] = useState(loadHiddenValues);
   const dataRef = useRef(data);
   const mutationsRef = useRef(mutations);
   const syncLockRef = useRef(false);
   const syncNowRef = useRef(() => Promise.resolve());
   const isMountedRef = useRef(true);
   const userId = user.id;
+
+  useEffect(() => {
+    saveHiddenValues(hiddenValues);
+  }, [hiddenValues]);
+
+  const toggleHiddenValue = useCallback((key) => {
+    if (!(key in DEFAULT_HIDDEN_VALUES)) return;
+    setHiddenValues((previous) => ({ ...previous, [key]: !previous[key] }));
+  }, []);
 
   useEffect(() => {
     const themeConnectivity = connectivity === 'checking'
@@ -803,6 +840,8 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
     connectivity,
     isReady,
     storageError,
+    hiddenValues,
+    toggleHiddenValue,
     syncNow,
     retryMutation,
     createWorker,
@@ -825,6 +864,8 @@ export const WorkspaceDataProvider = ({ user, onUserUpdate, children }) => {
     connectivity,
     isReady,
     storageError,
+    hiddenValues,
+    toggleHiddenValue,
     syncNow,
     retryMutation,
     createWorker,
