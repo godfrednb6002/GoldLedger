@@ -57,10 +57,11 @@ button {
 
 .app-shell {
   display: flex;
+  width: 100%;
   min-height: 100vh;
-  max-width: 1440px;
+  max-width: none;
   margin: 0 auto;
-  padding: 20px 24px 20px 16px;
+  padding: 20px 24px;
   gap: 20px;
 }
 
@@ -184,6 +185,7 @@ button {
 /* Main Area */
 .main-area {
   flex: 1;
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -403,6 +405,8 @@ button {
   flex-direction: column;
   gap: 16px;
   flex: 1;
+  width: 100%;
+  min-width: 0;
 }
 
 /* KPI Grid */
@@ -1720,7 +1724,7 @@ button {
 @media (max-width: 680px) {
   .app-shell {
     flex-direction: column;
-    padding: 12px;
+    padding: 16px;
   }
 
   .sidebar {
