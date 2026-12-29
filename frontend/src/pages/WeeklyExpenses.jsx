@@ -16,9 +16,13 @@ import {
   formatDateKeyShort,
   formatEditableValue,
   formatLedgerNumber,
+  formatWeekRange,
   getCycleDateKeys,
   getCycleRefineryRows,
+  getDayLabelForDateKey,
+  getPreviousWeekKeys,
   getRefineryForDate,
+  getWeekKeyForDate,
   loadLedgerState,
   localDateKey,
   parseDateKey,
@@ -28,7 +32,13 @@ import {
   scheduleAutoClear,
   updateRefineryDay,
 } from '../data/weeklyLedger.js';
-import { EyeIcon, EyeOffIcon, RedoIcon, UndoIcon } from '../components/Icons.jsx';
+import {
+  ChevronDownIcon,
+  EyeIcon,
+  EyeOffIcon,
+  RedoIcon,
+  UndoIcon,
+} from '../components/Icons.jsx';
 
 const HISTORY_LIMIT = 50;
 const COALESCE_WINDOW_MS = 700;
@@ -155,7 +165,7 @@ export default function WeeklyExpenses() {
   const ledger = history.present;
   const [todayKey, setTodayKey] = useState(() => localDateKey(new Date()));
   const [dbData, setDbData] = useState({
-    cycleStart: null,
+    rangeStart: null,
     dayCount: 0,
     openingChopOwed: 0,
     pricePerGram: null,
@@ -166,7 +176,10 @@ export default function WeeklyExpenses() {
   const [error, setError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
   const [clearPrompt, setClearPrompt] = useState(null);
-  const loadedCycleRef = useRef(null);
+  const [selectedWeekKey, setSelectedWeekKey] = useState(null);
+  const [isPreviousWeeksOpen, setIsPreviousWeeksOpen] = useState(false);
+  const previousWeeksMenuRef = useRef(null);
+  const loadedRangeRef = useRef(null);
   const weightFetchRef = useRef(new Set());
 
   const cycleStart = ledger.cycleStart;
@@ -174,13 +187,34 @@ export default function WeeklyExpenses() {
     () => getCycleDateKeys(cycleStart, todayKey),
     [cycleStart, todayKey]
   );
-  const cycleRangeLabel = useMemo(
+  const currentWeekKey = useMemo(
+    () => getWeekKeyForDate(parseDateKey(todayKey)),
+    [todayKey]
+  );
+  const isCurrentTableView = selectedWeekKey === null;
+  const viewStartKey = selectedWeekKey ?? cycleStart;
+  const viewDateKeys = useMemo(
     () =>
-      formatCycleRange(
-        cycleStart,
-        cycleDateKeys[cycleDateKeys.length - 1] ?? cycleStart
-      ),
-    [cycleStart, cycleDateKeys]
+      selectedWeekKey
+        ? Array.from({ length: 7 }, (_, index) =>
+            addDaysToDateKey(selectedWeekKey, index)
+          )
+        : cycleDateKeys,
+    [selectedWeekKey, cycleDateKeys]
+  );
+  const viewRangeLabel = useMemo(
+    () =>
+      selectedWeekKey
+        ? formatWeekRange(selectedWeekKey)
+        : formatCycleRange(
+            cycleStart,
+            cycleDateKeys[cycleDateKeys.length - 1] ?? cycleStart
+          ),
+    [selectedWeekKey, cycleStart, cycleDateKeys]
+  );
+  const previousWeekKeys = useMemo(
+    () => getPreviousWeekKeys(currentWeekKey),
+    [currentWeekKey]
   );
   const fallbackPricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
   const capitalHidden = Boolean(hiddenValues?.capital);
@@ -190,6 +224,30 @@ export default function WeeklyExpenses() {
   useEffect(() => {
     saveLedgerState(ledger);
   }, [ledger]);
+
+  // Close the previous-weeks menu when clicking outside or pressing Escape.
+  useEffect(() => {
+    if (!isPreviousWeeksOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (
+        previousWeeksMenuRef.current &&
+        !previousWeeksMenuRef.current.contains(event.target)
+      ) {
+        setIsPreviousWeeksOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsPreviousWeeksOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPreviousWeeksOpen]);
 
   // Keep the row highlight / date labels aligned with the current local day.
   useEffect(() => {
@@ -207,29 +265,30 @@ export default function WeeklyExpenses() {
     };
   }, []);
 
-  // Fetch the active cycle's database totals. Re-run whenever records/settings
-  // change or a new day extends the cycle; Sunday rollover never clears it.
+  // Fetch the visible range's database totals. Re-run whenever records/settings
+  // change, a new day extends the cycle, or a previous week is selected; Sunday
+  // rollover never clears the active table.
   useEffect(() => {
     let active = true;
-    const requestKey = `${cycleStart}:${cycleDateKeys.length}`;
-    const isNewCycle = loadedCycleRef.current !== requestKey;
-    if (isNewCycle) setIsLoading(true);
+    const requestKey = `${viewStartKey}:${viewDateKeys.length}`;
+    const isNewRange = loadedRangeRef.current !== requestKey;
+    if (isNewRange) setIsLoading(true);
     setIsFetching(true);
 
     const loadCycleData = async () => {
       try {
         const result = await apiRequest(
-          `/api/weekly-expenses/${cycleStart}?days=${cycleDateKeys.length}`
+          `/api/weekly-expenses/${viewStartKey}?days=${viewDateKeys.length}`
         );
         if (!active) return;
         setDbData({
-          cycleStart,
-          dayCount: cycleDateKeys.length,
+          rangeStart: viewStartKey,
+          dayCount: viewDateKeys.length,
           openingChopOwed: parseLedgerNumber(result?.openingChopOwed) ?? 0,
           pricePerGram: parseLedgerNumber(result?.pricePerGram) ?? fallbackPricePerGram,
           entries: Array.isArray(result?.entries) ? result.entries : [],
         });
-        loadedCycleRef.current = requestKey;
+        loadedRangeRef.current = requestKey;
         setError('');
       } catch (loadError) {
         if (!active) return;
@@ -237,12 +296,16 @@ export default function WeeklyExpenses() {
         // the cached workspace records.
         const fallback = buildFallbackEntriesForRange(
           records,
-          cycleStart,
-          cycleDateKeys.length,
+          viewStartKey,
+          viewDateKeys.length,
           fallbackPricePerGram
         );
-        setDbData({ cycleStart, dayCount: cycleDateKeys.length, ...fallback });
-        loadedCycleRef.current = requestKey;
+        setDbData({
+          rangeStart: viewStartKey,
+          dayCount: viewDateKeys.length,
+          ...fallback,
+        });
+        loadedRangeRef.current = requestKey;
         setError(`Showing cached workspace data. Live database sync is unavailable (${loadError.message}).`);
       } finally {
         if (active) {
@@ -257,8 +320,8 @@ export default function WeeklyExpenses() {
       active = false;
     };
   }, [
-    cycleStart,
-    cycleDateKeys.length,
+    viewStartKey,
+    viewDateKeys.length,
     reloadToken,
     records,
     settings,
@@ -266,22 +329,22 @@ export default function WeeklyExpenses() {
   ]);
 
   const refineryRows = useMemo(
-    () => getCycleRefineryRows(ledger, cycleDateKeys),
-    [ledger, cycleDateKeys]
+    () => getCycleRefineryRows(ledger, viewDateKeys),
+    [ledger, viewDateKeys]
   );
 
   const activeDbData = useMemo(
     () =>
-      dbData.cycleStart === cycleStart && dbData.dayCount === cycleDateKeys.length
+      dbData.rangeStart === viewStartKey && dbData.dayCount === viewDateKeys.length
         ? dbData
         : {
-            cycleStart,
-            dayCount: cycleDateKeys.length,
+            rangeStart: viewStartKey,
+            dayCount: viewDateKeys.length,
             openingChopOwed: 0,
             pricePerGram: fallbackPricePerGram,
             entries: [],
           },
-    [dbData, cycleStart, cycleDateKeys.length, fallbackPricePerGram]
+    [dbData, viewStartKey, viewDateKeys.length, fallbackPricePerGram]
   );
 
   const sourceRows = useMemo(
@@ -293,8 +356,9 @@ export default function WeeklyExpenses() {
     () =>
       computeLedger(ledger.capital, sourceRows, {
         openingChopOwed: activeDbData.openingChopOwed,
+        dayLabels: viewDateKeys.map(getDayLabelForDateKey),
       }),
-    [ledger.capital, sourceRows, activeDbData.openingChopOwed]
+    [ledger.capital, sourceRows, activeDbData.openingChopOwed, viewDateKeys]
   );
 
   const editLedger = (updater, coalesceKey = null) => {
@@ -381,6 +445,7 @@ export default function WeeklyExpenses() {
   };
 
   const handleRefineryVisitChange = (dateKey, value) => {
+    if (!isCurrentTableView) return;
     const previousRow = getRefineryForDate(ledger, dateKey);
     updateRefinery(dateKey, 'refineryVisit', value);
     if (value === 'YES' && previousRow.refineryVisit !== 'YES') {
@@ -413,23 +478,38 @@ export default function WeeklyExpenses() {
     editLedger((previous) => clearRefineryInputsForDates(previous, cycleDateKeys));
   };
 
+  const goToWeek = (nextWeekKey) => {
+    setSelectedWeekKey(nextWeekKey);
+    setIsPreviousWeeksOpen(false);
+  };
+
+  const goToCurrentTable = () => {
+    setSelectedWeekKey(null);
+    setIsPreviousWeeksOpen(false);
+  };
+
   const { totalRow, lastActiveRow, grandTotal } = computed;
   const typePreviewExecuteOn = clearPrompt
     ? addDaysToDateKey(clearPrompt.dateKey, 1) <= todayKey
       ? addDaysToDateKey(todayKey, 1)
       : addDaysToDateKey(clearPrompt.dateKey, 1)
     : null;
-  const pendingClearText = ledger.pendingClear
-    ? ` · auto-clear ${formatDateKeyShort(ledger.pendingClear.executeOn)} from ${formatDateKeyShort(ledger.pendingClear.visitDate)}`
-    : '';
+  const pendingClearText =
+    isCurrentTableView && ledger.pendingClear
+      ? ` · auto-clear ${formatDateKeyShort(ledger.pendingClear.executeOn)} from ${formatDateKeyShort(ledger.pendingClear.visitDate)}`
+      : '';
 
   const statusText = error
     ? 'Offline cache in use'
     : isLoading
-    ? 'Loading this table from database...'
+    ? isCurrentTableView
+      ? 'Loading this table from database...'
+      : 'Loading selected week from database...'
     : isFetching
     ? 'Refreshing from database...'
-    : `Live from database · ends ${todayKey === cycleDateKeys[cycleDateKeys.length - 1] ? 'today' : cycleRangeLabel}${pendingClearText}`;
+    : isCurrentTableView
+    ? `Live from database · ends ${todayKey === cycleDateKeys[cycleDateKeys.length - 1] ? 'today' : viewRangeLabel}${pendingClearText}`
+    : 'Viewing previous week · read-only';
 
   return (
     <main className="dashboard-content">
@@ -438,7 +518,7 @@ export default function WeeklyExpenses() {
           <div className="weekly-banner-copy">
             <h2 className="weekly-banner-title">WEEKLY EXPENSES</h2>
             <span className="weekly-status">
-              {cycleRangeLabel} · {statusText}
+              {viewRangeLabel} · {statusText}
             </span>
           </div>
 
@@ -519,6 +599,7 @@ export default function WeeklyExpenses() {
                 type="button"
                 className="weekly-action-btn weekly-action-btn--ghost"
                 onClick={clearCycleInputs}
+                disabled={!isCurrentTableView}
                 title="Clears Refinery Visit, Weight Taken, and Refinery Return for this table"
               >
                 Clear Inputs
@@ -532,6 +613,63 @@ export default function WeeklyExpenses() {
             {error}
           </p>
         )}
+
+        <div className="weekly-table-toolbar">
+          {!isCurrentTableView && (
+            <button
+              type="button"
+              className="weekly-week-nav-btn"
+              onClick={goToCurrentTable}
+              title="Return to the current table"
+            >
+              Back to Current Table
+            </button>
+          )}
+          <div className="weekly-weeks-menu" ref={previousWeeksMenuRef}>
+            <button
+              type="button"
+              className="weekly-week-nav-btn weekly-weeks-toggle"
+              aria-expanded={isPreviousWeeksOpen}
+              aria-controls="weekly-previous-weeks-panel"
+              onClick={() => setIsPreviousWeeksOpen((open) => !open)}
+            >
+              Previous Weeks
+              <span
+                className={`weekly-weeks-chevron ${isPreviousWeeksOpen ? 'is-open' : ''}`.trim()}
+                aria-hidden="true"
+              >
+                <ChevronDownIcon />
+              </span>
+            </button>
+            {isPreviousWeeksOpen && (
+              <div
+                id="weekly-previous-weeks-panel"
+                className="weekly-weeks-panel"
+                role="region"
+                aria-label="Previous weeks"
+              >
+                <ul className="weekly-weeks-list">
+                  {previousWeekKeys.map((previousWeekKey) => {
+                    const isViewing = previousWeekKey === selectedWeekKey;
+                    return (
+                      <li key={previousWeekKey}>
+                        <button
+                          type="button"
+                          className={`weekly-week-option ${isViewing ? 'is-active' : ''}`.trim()}
+                          aria-current={isViewing ? 'true' : undefined}
+                          onClick={() => goToWeek(previousWeekKey)}
+                        >
+                          <span>{formatWeekRange(previousWeekKey)}</span>
+                          {isViewing && <span className="weekly-week-option-tag">Viewing</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
 
         <div
           className="weekly-table-wrap"
@@ -554,7 +692,7 @@ export default function WeeklyExpenses() {
                 <th scope="col">Total Tips</th>
                 <th scope="col">Total Others</th>
                 <th scope="col">Overall Total</th>
-                <th scope="col">AMD</th>
+                <th scope="col">Balance</th>
                 <th scope="col" className="weekly-th-center">Refinery Visit</th>
                 <th scope="col">Weight Taken</th>
                 <th scope="col">Refinery Return</th>
@@ -562,13 +700,15 @@ export default function WeeklyExpenses() {
             </thead>
             <tbody>
               {computed.rows.map((row) => {
-                const dateKey = cycleDateKeys[row.index];
+                const dateKey = viewDateKeys[row.index];
                 const rawRefinery = refineryRows[row.index] ?? createEmptyRefineryRow();
                 const refineryActive = row.refineryVisit === 'YES';
-                const refineryFieldTitle = refineryActive
+                const refineryFieldTitle = !isCurrentTableView
+                  ? 'Viewing a previous week — return to the current table to edit'
+                  : refineryActive
                   ? undefined
                   : 'Set Refinery Visit to YES to enable';
-                const isToday = dateKey === todayKey;
+                const isToday = isCurrentTableView && dateKey === todayKey;
 
                 return (
                   <tr
@@ -628,6 +768,8 @@ export default function WeeklyExpenses() {
                       <select
                         className={`weekly-select ${refineryActive ? 'weekly-select--yes' : ''}`.trim()}
                         value={row.refineryVisit}
+                        disabled={!isCurrentTableView}
+                        title={!isCurrentTableView ? refineryFieldTitle : undefined}
                         aria-label={`${row.day} ${formatDateKeyShort(dateKey)} Refinery Visit`}
                         onChange={(event) =>
                           handleRefineryVisitChange(dateKey, event.target.value)
@@ -646,7 +788,7 @@ export default function WeeklyExpenses() {
                         value={rawRefinery.weightTaken}
                         onChange={(value) => updateRefinery(dateKey, 'weightTaken', value)}
                         ariaLabel={`${row.day} ${formatDateKeyShort(dateKey)} Weight Taken`}
-                        disabled={!refineryActive}
+                        disabled={!isCurrentTableView || !refineryActive}
                         title={refineryFieldTitle}
                       />
                     </td>
@@ -658,7 +800,7 @@ export default function WeeklyExpenses() {
                         value={rawRefinery.refineryReturn}
                         onChange={(value) => updateRefinery(dateKey, 'refineryReturn', value)}
                         ariaLabel={`${row.day} ${formatDateKeyShort(dateKey)} Refinery Return`}
-                        disabled={!refineryActive}
+                        disabled={!isCurrentTableView || !refineryActive}
                         title={refineryFieldTitle}
                       />
                     </td>
@@ -715,7 +857,7 @@ export default function WeeklyExpenses() {
               <span className="weekly-grand-total-label">TOTAL</span>
               <span className="weekly-grand-total-caption">
                 {lastActiveRow ? `${lastActiveRow.day} reconciliation` : 'Last-day reconciliation'}
-                {' · '}Overall Total + AMD + Chop Owed + Tips
+                {' · '}Overall Total + Balance + Chop Owed + Tips
               </span>
             </div>
             <strong className={grandTotal < 0 && !expensesHidden ? 'weekly-negative' : ''}>

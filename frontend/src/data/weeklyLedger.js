@@ -9,7 +9,7 @@ const MAX_CYCLE_DAYS = 366;
 
 /**
  * TOTAL row presentation:
- *   'week-sums' -> full-cycle column sums, with AMD and Total Chop Owed carrying
+ *   'week-sums' -> full-cycle column sums, with Balance and Total Chop Owed carrying
  *                  their current running balances (default)
  *   'last-day'  -> mirror only the final active day's values in the TOTAL row
  * Change this constant (or pass a mode to buildTotalRow) to switch behaviours.
@@ -130,6 +130,23 @@ export const getWeekStartDate = (date = new Date()) => {
 export const getWeekKeyForDate = (date = new Date()) => localDateKey(getWeekStartDate(date));
 
 export const getDayIndexForDate = (date = new Date()) => (date.getDay() + 6) % 7;
+
+export const getDayLabelForDateKey = (dateKey) => {
+  const date = parseDateKey(dateKey);
+  if (Number.isNaN(date.getTime())) return '';
+  return DAY_LABELS[getDayIndexForDate(date)];
+};
+
+/** Move a Monday-based week key by a number of whole weeks. */
+export const shiftWeekKey = (weekKey, weekOffset) => {
+  const date = parseDateKey(weekKey);
+  date.setDate(date.getDate() + weekOffset * 7);
+  return localDateKey(date);
+};
+
+/** Most recent previous week keys, newest first. */
+export const getPreviousWeekKeys = (weekKey, count = 12) =>
+  Array.from({ length: count }, (_, index) => shiftWeekKey(weekKey, -(index + 1)));
 
 export const formatWeekRange = (weekKey) => {
   const start = parseDateKey(weekKey);
@@ -506,8 +523,8 @@ export const buildFallbackEntriesFromRecords = (records, weekStartKey, pricePerG
 // Total Amount Paid = ROUNDDOWN(weight / 8 * pricePerGram, 0)
 // Overall Total     = SUM(amountPaid, others)
 // Total Chop Owed   = running balance: previous balance + new chops - chops paid
-// AMD (first active) = capital - overallTotal - chopBalanceChange + refineryReturn
-// AMD (later active) = prevAmd - overallTotal - chopBalanceChange + refineryReturn
+// Balance (first active) = capital - overallTotal - chopBalanceChange + refineryReturn
+// Balance (later active) = prevBalance - overallTotal - chopBalanceChange + refineryReturn
 // Grand Total (S13)  = lastDayOverallTotal + lastDayAmd + lastDayChopOwed + lastDayTips
 // ---------------------------------------------------------------------------
 export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
@@ -559,8 +576,8 @@ export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
     };
   }
 
-  // Default mode: full-cycle column sums for additive columns, while AMD and
-  // Total Chop Owed carry the current running balances.
+  // Default mode: full-cycle column sums for additive columns, while Balance
+  // and Total Chop Owed carry the current running balances.
   const totalRow = { ...emptyTotalRow };
   for (const field of TOTAL_SUM_FIELDS) {
     if (field === 'chopOwed') continue;
@@ -630,7 +647,7 @@ export const computeLedger = (capitalInput, sourceRows, options = {}) => {
     }
 
     computedRows.push({
-      day: DAY_LABELS[index % DAY_LABELS.length],
+      day: options.dayLabels?.[index] ?? DAY_LABELS[index % DAY_LABELS.length],
       index,
       weight,
       pricePerGram,
@@ -650,6 +667,10 @@ export const computeLedger = (capitalInput, sourceRows, options = {}) => {
 
   const lastActiveRow = [...computedRows].reverse().find((row) => row.amd !== null) ?? null;
   const totalRow = buildTotalRow(computedRows, TOTAL_ROW_MODE);
+  totalRow.chopOwed =
+    TOTAL_ROW_MODE === 'last-day'
+      ? (lastActiveRow?.chopOwed ?? null)
+      : runningChop;
 
   // Bottom callout (S13): lastDayOverallTotal + lastDayAmd + lastDayChopOwed + lastDayTips
   const grandTotal = lastActiveRow
