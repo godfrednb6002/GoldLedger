@@ -41,7 +41,7 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) 
     (total, record) => total + Number(record.weightLbs || 0),
     0
   );
-  // Weekly expense = capital - latest AMD from the current week's ledger.
+  // Weekly expense = capital - latest Balance from the current week's ledger.
   const weekExpense = useMemo(() => {
     const weekKey = getWeekKeyForDate(new Date());
     const ledgerState = loadLedgerState();

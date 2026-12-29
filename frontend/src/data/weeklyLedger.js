@@ -8,7 +8,7 @@ const GRAMS_PER_POUND = 453.592;
 
 /**
  * TOTAL row presentation:
- *   'week-sums' -> full-week column sums, with AMD carrying the final active balance (default)
+ *   'week-sums' -> full-week column sums, with Balance carrying the final active balance (default)
  *   'last-day'  -> mirror only the final active day's values in the TOTAL row
  * Change this constant (or pass a mode to buildTotalRow) to switch behaviours.
  */
@@ -334,8 +334,8 @@ export const buildFallbackEntriesFromRecords = (records, weekStartKey, pricePerG
 //
 // Total Amount Paid = ROUNDDOWN(weight / 8 * pricePerGram, 0)
 // Overall Total     = SUM(amountPaid, others)
-// AMD (MON)         = capital - overallTotal - chopOwed + refineryReturn
-// AMD (TUE-SUN)     = prevAmd - overallTotal - (chopOwed - prevChopOwed) + refineryReturn
+// Balance (MON)     = capital - overallTotal - chopOwed + refineryReturn
+// Balance (TUE-SUN) = prevBalance - overallTotal - (chopOwed - prevChopOwed) + refineryReturn
 // Grand Total (S13) = lastDayOverallTotal + lastDayAmd + lastDayChopOwed + lastDayTips
 // ---------------------------------------------------------------------------
 export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
@@ -387,7 +387,7 @@ export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
     };
   }
 
-  // Default mode: full-week column sums for every summed column, while AMD
+  // Default mode: full-week column sums for every summed column, while Balance
   // carries forward the final active day's running balance.
   const totalRow = { ...emptyTotalRow };
   for (const field of TOTAL_SUM_FIELDS) {
@@ -425,7 +425,7 @@ export const computeLedger = (capitalInput, sourceRows) => {
     // Overall Total: SUM(amountPaid, others), treating empty values as 0.
     const overallTotal = (amountPaid ?? 0) + (others ?? 0);
 
-    // AMD is only displayed when COUNT(weight, chopOwed, others, refineryReturn) > 0.
+    // Balance is only displayed when COUNT(weight, chopOwed, others, refineryReturn) > 0.
     const isActive =
       weight !== null ||
       chopOwed !== null ||

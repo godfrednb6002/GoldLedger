@@ -530,7 +530,7 @@ export default function WeeklyExpenses() {
                 <th scope="col">Total Tips</th>
                 <th scope="col">Total Others</th>
                 <th scope="col">Overall Total</th>
-                <th scope="col">AMD</th>
+                <th scope="col">Balance</th>
                 <th scope="col" className="weekly-th-center">Refinery Visit</th>
                 <th scope="col">Weight Taken</th>
                 <th scope="col">Refinery Return</th>
@@ -689,7 +689,7 @@ export default function WeeklyExpenses() {
               <span className="weekly-grand-total-label">TOTAL</span>
               <span className="weekly-grand-total-caption">
                 {lastActiveRow ? `${lastActiveRow.day} reconciliation` : 'Last-day reconciliation'}
-                {' · '}Overall Total + AMD + Chop Owed + Tips
+                {' · '}Overall Total + Balance + Chop Owed + Tips
               </span>
             </div>
             <strong className={grandTotal < 0 && !expensesHidden ? 'weekly-negative' : ''}>
