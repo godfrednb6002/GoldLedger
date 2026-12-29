@@ -109,6 +109,17 @@ export const getWeekKeyForDate = (date = new Date()) => localDateKey(getWeekStar
 
 export const getDayIndexForDate = (date = new Date()) => (date.getDay() + 6) % 7;
 
+/** Move a Monday-based week key by a number of whole weeks. */
+export const shiftWeekKey = (weekKey, weekOffset) => {
+  const date = parseDateKey(weekKey);
+  date.setDate(date.getDate() + weekOffset * 7);
+  return localDateKey(date);
+};
+
+/** Most recent previous week keys, newest first. */
+export const getPreviousWeekKeys = (weekKey, count = 12) =>
+  Array.from({ length: count }, (_, index) => shiftWeekKey(weekKey, -(index + 1)));
+
 export const formatWeekRange = (weekKey) => {
   const start = parseDateKey(weekKey);
   const end = new Date(start);

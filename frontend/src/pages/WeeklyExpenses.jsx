@@ -12,6 +12,7 @@ import {
   formatLedgerNumber,
   formatWeekRange,
   getDayIndexForDate,
+  getPreviousWeekKeys,
   getWeekKeyForDate,
   getWeekRefineryRows,
   loadLedgerState,
@@ -22,7 +23,7 @@ import {
   saveLedgerState,
   updateWeekRefinery,
 } from '../data/weeklyLedger.js';
-import { EyeIcon, EyeOffIcon, RedoIcon, UndoIcon } from '../components/Icons.jsx';
+import { ChevronDownIcon, EyeIcon, EyeOffIcon, RedoIcon, UndoIcon } from '../components/Icons.jsx';
 
 const HISTORY_LIMIT = 50;
 const COALESCE_WINDOW_MS = 700;
@@ -153,12 +154,21 @@ export default function WeeklyExpenses() {
   const [isFetching, setIsFetching] = useState(true);
   const [error, setError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
+  const [selectedWeekKey, setSelectedWeekKey] = useState(null);
+  const [isPreviousWeeksOpen, setIsPreviousWeeksOpen] = useState(false);
+  const previousWeeksMenuRef = useRef(null);
   const loadedWeekRef = useRef(null);
 
   const todayDate = useMemo(() => parseDateKey(todayKey), [todayKey]);
-  const weekKey = useMemo(() => getWeekKeyForDate(todayDate), [todayDate]);
+  const currentWeekKey = useMemo(() => getWeekKeyForDate(todayDate), [todayDate]);
+  const weekKey = selectedWeekKey ?? currentWeekKey;
+  const isCurrentWeek = weekKey === currentWeekKey;
   const todayIndex = getDayIndexForDate(todayDate);
   const weekRangeLabel = useMemo(() => formatWeekRange(weekKey), [weekKey]);
+  const previousWeekKeys = useMemo(
+    () => getPreviousWeekKeys(currentWeekKey),
+    [currentWeekKey]
+  );
   const fallbackPricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
   const capitalHidden = Boolean(hiddenValues?.capital);
   const expensesHidden = Boolean(hiddenValues?.weeklyExpenses);
@@ -167,6 +177,27 @@ export default function WeeklyExpenses() {
   useEffect(() => {
     saveLedgerState(ledger);
   }, [ledger]);
+
+  // Close the previous-weeks menu when clicking outside or pressing Escape.
+  useEffect(() => {
+    if (!isPreviousWeeksOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (previousWeeksMenuRef.current && !previousWeeksMenuRef.current.contains(event.target)) {
+        setIsPreviousWeeksOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsPreviousWeeksOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPreviousWeeksOpen]);
 
   // Keep the row highlight / week start aligned with the current local day.
   useEffect(() => {
@@ -300,15 +331,24 @@ export default function WeeklyExpenses() {
     );
   };
 
+  const goToWeek = (nextWeekKey) => {
+    setSelectedWeekKey(nextWeekKey === currentWeekKey ? null : nextWeekKey);
+    setIsPreviousWeeksOpen(false);
+  };
+
   const { totalRow, lastActiveRow, grandTotal } = computed;
 
   const statusText = error
     ? 'Offline cache in use'
     : isLoading
-    ? 'Loading this week from database...'
+    ? isCurrentWeek
+      ? 'Loading this week from database...'
+      : 'Loading selected week from database...'
     : isFetching
     ? 'Refreshing from database...'
-    : 'Live from database · refinery inputs save locally';
+    : isCurrentWeek
+    ? 'Live from database · refinery inputs save locally'
+    : 'Viewing previous week · refinery inputs save locally';
 
   return (
     <main className="dashboard-content">
@@ -412,6 +452,63 @@ export default function WeeklyExpenses() {
           </p>
         )}
 
+        <div className="weekly-table-toolbar">
+          {!isCurrentWeek && (
+            <button
+              type="button"
+              className="weekly-week-nav-btn"
+              onClick={() => goToWeek(currentWeekKey)}
+              title="Return to the current week"
+            >
+              Back to Current Week
+            </button>
+          )}
+          <div className="weekly-weeks-menu" ref={previousWeeksMenuRef}>
+            <button
+              type="button"
+              className="weekly-week-nav-btn weekly-weeks-toggle"
+              aria-expanded={isPreviousWeeksOpen}
+              aria-controls="weekly-previous-weeks-panel"
+              onClick={() => setIsPreviousWeeksOpen((open) => !open)}
+            >
+              Previous Weeks
+              <span
+                className={`weekly-weeks-chevron ${isPreviousWeeksOpen ? 'is-open' : ''}`.trim()}
+                aria-hidden="true"
+              >
+                <ChevronDownIcon />
+              </span>
+            </button>
+            {isPreviousWeeksOpen && (
+              <div
+                id="weekly-previous-weeks-panel"
+                className="weekly-weeks-panel"
+                role="region"
+                aria-label="Previous weeks"
+              >
+                <ul className="weekly-weeks-list">
+                  {previousWeekKeys.map((previousWeekKey) => {
+                    const isViewing = previousWeekKey === weekKey;
+                    return (
+                      <li key={previousWeekKey}>
+                        <button
+                          type="button"
+                          className={`weekly-week-option ${isViewing ? 'is-active' : ''}`.trim()}
+                          aria-current={isViewing ? 'true' : undefined}
+                          onClick={() => goToWeek(previousWeekKey)}
+                        >
+                          <span>{formatWeekRange(previousWeekKey)}</span>
+                          {isViewing && <span className="weekly-week-option-tag">Viewing</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+
         <div
           className="weekly-table-wrap"
           role="region"
@@ -446,7 +543,7 @@ export default function WeeklyExpenses() {
                 const refineryFieldTitle = refineryActive
                   ? undefined
                   : 'Set Refinery Visit to YES to enable';
-                const isToday = row.index === todayIndex;
+                const isToday = isCurrentWeek && row.index === todayIndex;
 
                 return (
                   <tr
