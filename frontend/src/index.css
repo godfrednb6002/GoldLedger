@@ -3649,6 +3649,35 @@ button {
   display: block;
 }
 
+.weekly-day-date {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.weekly-row--today .weekly-day-date {
+  color: var(--text-secondary);
+}
+
+.weekly-clear-modal {
+  border-color: rgba(var(--accent-rgb), 0.4);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(var(--accent-rgb), 0.12);
+}
+
+.weekly-clear-copy {
+  margin: 0 0 18px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.weekly-clear-copy strong {
+  color: var(--text-primary);
+}
+
 .weekly-today-badge {
   display: inline-block;
   margin-top: 3px;

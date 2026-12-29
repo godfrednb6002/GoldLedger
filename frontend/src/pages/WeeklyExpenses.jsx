@@ -2,28 +2,33 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { apiRequest } from '../data/api.js';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import {
+  addDaysToDateKey,
+  applyPendingClear,
   applyRowFieldChange,
-  buildFallbackEntriesFromRecords,
+  buildFallbackEntriesForRange,
   buildSourceRowsFromApi,
+  clearRefineryInputsForDates,
   computeLedger,
+  computeWeightFromRecords,
   createEmptyRefineryRow,
-  createEmptyRefineryRows,
+  findLastRefineryVisitBefore,
+  formatCycleRange,
+  formatDateKeyShort,
   formatEditableValue,
   formatLedgerNumber,
-  formatWeekRange,
-  getDayIndexForDate,
-  getPreviousWeekKeys,
-  getWeekKeyForDate,
-  getWeekRefineryRows,
+  getCycleDateKeys,
+  getCycleRefineryRows,
+  getRefineryForDate,
   loadLedgerState,
   localDateKey,
   parseDateKey,
   parseLedgerNumber,
   sanitizeNumericInput,
   saveLedgerState,
-  updateWeekRefinery,
+  scheduleAutoClear,
+  updateRefineryDay,
 } from '../data/weeklyLedger.js';
-import { ChevronDownIcon, EyeIcon, EyeOffIcon, RedoIcon, UndoIcon } from '../components/Icons.jsx';
+import { EyeIcon, EyeOffIcon, RedoIcon, UndoIcon } from '../components/Icons.jsx';
 
 const HISTORY_LIMIT = 50;
 const COALESCE_WINDOW_MS = 700;
@@ -149,57 +154,44 @@ export default function WeeklyExpenses() {
   );
   const ledger = history.present;
   const [todayKey, setTodayKey] = useState(() => localDateKey(new Date()));
-  const [dbData, setDbData] = useState({ weekKey: null, pricePerGram: null, entries: [] });
+  const [dbData, setDbData] = useState({
+    cycleStart: null,
+    dayCount: 0,
+    openingChopOwed: 0,
+    pricePerGram: null,
+    entries: [],
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(true);
   const [error, setError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
-  const [selectedWeekKey, setSelectedWeekKey] = useState(null);
-  const [isPreviousWeeksOpen, setIsPreviousWeeksOpen] = useState(false);
-  const previousWeeksMenuRef = useRef(null);
-  const loadedWeekRef = useRef(null);
+  const [clearPrompt, setClearPrompt] = useState(null);
+  const loadedCycleRef = useRef(null);
+  const weightFetchRef = useRef(new Set());
 
-  const todayDate = useMemo(() => parseDateKey(todayKey), [todayKey]);
-  const currentWeekKey = useMemo(() => getWeekKeyForDate(todayDate), [todayDate]);
-  const weekKey = selectedWeekKey ?? currentWeekKey;
-  const isCurrentWeek = weekKey === currentWeekKey;
-  const todayIndex = getDayIndexForDate(todayDate);
-  const weekRangeLabel = useMemo(() => formatWeekRange(weekKey), [weekKey]);
-  const previousWeekKeys = useMemo(
-    () => getPreviousWeekKeys(currentWeekKey),
-    [currentWeekKey]
+  const cycleStart = ledger.cycleStart;
+  const cycleDateKeys = useMemo(
+    () => getCycleDateKeys(cycleStart, todayKey),
+    [cycleStart, todayKey]
+  );
+  const cycleRangeLabel = useMemo(
+    () =>
+      formatCycleRange(
+        cycleStart,
+        cycleDateKeys[cycleDateKeys.length - 1] ?? cycleStart
+      ),
+    [cycleStart, cycleDateKeys]
   );
   const fallbackPricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
   const capitalHidden = Boolean(hiddenValues?.capital);
   const expensesHidden = Boolean(hiddenValues?.weeklyExpenses);
 
-  // Persist editable local fields (capital + refinery inputs per week).
+  // Persist editable local fields (capital + refinery inputs per day).
   useEffect(() => {
     saveLedgerState(ledger);
   }, [ledger]);
 
-  // Close the previous-weeks menu when clicking outside or pressing Escape.
-  useEffect(() => {
-    if (!isPreviousWeeksOpen) return undefined;
-    const handlePointerDown = (event) => {
-      if (previousWeeksMenuRef.current && !previousWeeksMenuRef.current.contains(event.target)) {
-        setIsPreviousWeeksOpen(false);
-      }
-    };
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setIsPreviousWeeksOpen(false);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isPreviousWeeksOpen]);
-
-  // Keep the row highlight / week start aligned with the current local day.
+  // Keep the row highlight / date labels aligned with the current local day.
   useEffect(() => {
     const syncToday = () => {
       const nextKey = localDateKey(new Date());
@@ -215,37 +207,42 @@ export default function WeeklyExpenses() {
     };
   }, []);
 
-  // Fetch this week's database totals. The workspace context keeps records and
-  // settings fresh (including pending offline edits), so re-run whenever those
-  // change to keep the day rows up to date.
+  // Fetch the active cycle's database totals. Re-run whenever records/settings
+  // change or a new day extends the cycle; Sunday rollover never clears it.
   useEffect(() => {
     let active = true;
-    const isNewWeek = loadedWeekRef.current !== weekKey;
-    if (isNewWeek) setIsLoading(true);
+    const requestKey = `${cycleStart}:${cycleDateKeys.length}`;
+    const isNewCycle = loadedCycleRef.current !== requestKey;
+    if (isNewCycle) setIsLoading(true);
     setIsFetching(true);
 
-    const loadWeeklyData = async () => {
+    const loadCycleData = async () => {
       try {
-        const result = await apiRequest(`/api/weekly-expenses/${weekKey}?throughDay=6`);
+        const result = await apiRequest(
+          `/api/weekly-expenses/${cycleStart}?days=${cycleDateKeys.length}`
+        );
         if (!active) return;
         setDbData({
-          weekKey,
+          cycleStart,
+          dayCount: cycleDateKeys.length,
+          openingChopOwed: parseLedgerNumber(result?.openingChopOwed) ?? 0,
           pricePerGram: parseLedgerNumber(result?.pricePerGram) ?? fallbackPricePerGram,
           entries: Array.isArray(result?.entries) ? result.entries : [],
         });
-        loadedWeekRef.current = weekKey;
+        loadedCycleRef.current = requestKey;
         setError('');
       } catch (loadError) {
         if (!active) return;
         // Keep the ledger useful offline by deriving the same daily totals from
         // the cached workspace records.
-        const fallback = buildFallbackEntriesFromRecords(
+        const fallback = buildFallbackEntriesForRange(
           records,
-          weekKey,
+          cycleStart,
+          cycleDateKeys.length,
           fallbackPricePerGram
         );
-        setDbData({ weekKey, ...fallback });
-        loadedWeekRef.current = weekKey;
+        setDbData({ cycleStart, dayCount: cycleDateKeys.length, ...fallback });
+        loadedCycleRef.current = requestKey;
         setError(`Showing cached workspace data. Live database sync is unavailable (${loadError.message}).`);
       } finally {
         if (active) {
@@ -255,23 +252,36 @@ export default function WeeklyExpenses() {
       }
     };
 
-    void loadWeeklyData();
+    void loadCycleData();
     return () => {
       active = false;
     };
-  }, [weekKey, reloadToken, records, settings, fallbackPricePerGram]);
+  }, [
+    cycleStart,
+    cycleDateKeys.length,
+    reloadToken,
+    records,
+    settings,
+    fallbackPricePerGram,
+  ]);
 
   const refineryRows = useMemo(
-    () => getWeekRefineryRows(ledger, weekKey),
-    [ledger, weekKey]
+    () => getCycleRefineryRows(ledger, cycleDateKeys),
+    [ledger, cycleDateKeys]
   );
 
   const activeDbData = useMemo(
     () =>
-      dbData.weekKey === weekKey
+      dbData.cycleStart === cycleStart && dbData.dayCount === cycleDateKeys.length
         ? dbData
-        : { weekKey, pricePerGram: fallbackPricePerGram, entries: [] },
-    [dbData, weekKey, fallbackPricePerGram]
+        : {
+            cycleStart,
+            dayCount: cycleDateKeys.length,
+            openingChopOwed: 0,
+            pricePerGram: fallbackPricePerGram,
+            entries: [],
+          },
+    [dbData, cycleStart, cycleDateKeys.length, fallbackPricePerGram]
   );
 
   const sourceRows = useMemo(
@@ -280,8 +290,11 @@ export default function WeeklyExpenses() {
   );
 
   const computed = useMemo(
-    () => computeLedger(ledger.capital, sourceRows),
-    [ledger.capital, sourceRows]
+    () =>
+      computeLedger(ledger.capital, sourceRows, {
+        openingChopOwed: activeDbData.openingChopOwed,
+      }),
+    [ledger.capital, sourceRows, activeDbData.openingChopOwed]
   );
 
   const editLedger = (updater, coalesceKey = null) => {
@@ -293,6 +306,13 @@ export default function WeeklyExpenses() {
     });
   };
 
+  // Apply a confirmed automatic clear on the day after the refinery visit.
+  useEffect(() => {
+    if (!ledger.pendingClear) return;
+    if (todayKey < ledger.pendingClear.executeOn) return;
+    editLedger((previous) => applyPendingClear(previous));
+  }, [todayKey, ledger.pendingClear]);
+
   const updateCapital = (value) => {
     editLedger(
       (previous) =>
@@ -303,17 +323,81 @@ export default function WeeklyExpenses() {
     );
   };
 
-  const updateRefinery = (rowIndex, field, value) => {
-    const coalesceKey = field === 'refineryVisit' ? null : `refinery-${rowIndex}-${field}`;
+  const applyFetchedWeight = (dateKey, weightValue) => {
+    const roundedWeight = Math.round(Number(weightValue) * 10000) / 10000;
+    const formattedWeight = Number.isFinite(roundedWeight) ? String(roundedWeight) : '0';
     editLedger((previous) => {
-      const currentRows = getWeekRefineryRows(previous, weekKey);
-      const currentRow = currentRows[rowIndex] ?? createEmptyRefineryRow();
-      if (String(currentRow[field] ?? '') === String(value ?? '')) return previous;
-      const nextRows = currentRows.map((row, index) =>
-        index === rowIndex ? applyRowFieldChange(row, field, value) : row
+      const currentRow = getRefineryForDate(previous, dateKey);
+      if (currentRow.refineryVisit !== 'YES') return previous;
+      if (currentRow.weightTaken === formattedWeight) return previous;
+      return updateRefineryDay(previous, dateKey, {
+        ...currentRow,
+        weightTaken: formattedWeight,
+      });
+    });
+  };
+
+  const fetchRefineryWeight = async (dateKey, stateSnapshot) => {
+    const lastVisitDate = findLastRefineryVisitBefore(stateSnapshot, dateKey);
+    try {
+      const params = new URLSearchParams();
+      params.set('through', dateKey);
+      if (lastVisitDate) params.set('after', lastVisitDate);
+      const result = await apiRequest(
+        `/api/weekly-expenses/refinery-weight?${params.toString()}`
       );
-      return updateWeekRefinery(previous, weekKey, nextRows);
+      applyFetchedWeight(dateKey, parseLedgerNumber(result?.weightGrams) ?? 0);
+    } catch {
+      const fallbackWeight = computeWeightFromRecords(
+        records,
+        lastVisitDate,
+        dateKey
+      );
+      applyFetchedWeight(dateKey, fallbackWeight);
+    }
+  };
+
+  // Populate any existing YES rows that still need their weight fetched.
+  useEffect(() => {
+    for (const dateKey of cycleDateKeys) {
+      const row = getRefineryForDate(ledger, dateKey);
+      if (row.refineryVisit !== 'YES' || row.weightTaken !== '') continue;
+      const lastVisitDate = findLastRefineryVisitBefore(ledger, dateKey);
+      const fetchKey = `${dateKey}:${lastVisitDate ?? ''}`;
+      if (weightFetchRef.current.has(fetchKey)) continue;
+      weightFetchRef.current.add(fetchKey);
+      void fetchRefineryWeight(dateKey, ledger);
+    }
+  }, [cycleDateKeys, ledger, records]);
+
+  const updateRefinery = (dateKey, field, value) => {
+    const coalesceKey = field === 'refineryVisit' ? null : `refinery-${dateKey}-${field}`;
+    editLedger((previous) => {
+      const currentRow = getRefineryForDate(previous, dateKey);
+      if (String(currentRow[field] ?? '') === String(value ?? '')) return previous;
+      const nextRow = applyRowFieldChange(currentRow, field, value);
+      return updateRefineryDay(previous, dateKey, nextRow);
     }, coalesceKey);
+  };
+
+  const handleRefineryVisitChange = (dateKey, value) => {
+    const previousRow = getRefineryForDate(ledger, dateKey);
+    updateRefinery(dateKey, 'refineryVisit', value);
+    if (value === 'YES' && previousRow.refineryVisit !== 'YES') {
+      const lastVisitDate = findLastRefineryVisitBefore(ledger, dateKey);
+      weightFetchRef.current.add(`${dateKey}:${lastVisitDate ?? ''}`);
+      setClearPrompt({ dateKey });
+      void fetchRefineryWeight(dateKey, ledger);
+    } else if (value !== 'YES' && clearPrompt?.dateKey === dateKey) {
+      setClearPrompt(null);
+    }
+  };
+
+  const confirmAutoClear = () => {
+    if (!clearPrompt?.dateKey) return;
+    const visitDate = clearPrompt.dateKey;
+    editLedger((previous) => scheduleAutoClear(previous, visitDate, todayKey));
+    setClearPrompt(null);
   };
 
   const undoLedger = () => dispatchHistory({ type: 'undo' });
@@ -325,30 +409,27 @@ export default function WeeklyExpenses() {
     setReloadToken((token) => token + 1);
   };
 
-  const clearWeekInputs = () => {
-    editLedger((previous) =>
-      updateWeekRefinery(previous, weekKey, createEmptyRefineryRows())
-    );
-  };
-
-  const goToWeek = (nextWeekKey) => {
-    setSelectedWeekKey(nextWeekKey === currentWeekKey ? null : nextWeekKey);
-    setIsPreviousWeeksOpen(false);
+  const clearCycleInputs = () => {
+    editLedger((previous) => clearRefineryInputsForDates(previous, cycleDateKeys));
   };
 
   const { totalRow, lastActiveRow, grandTotal } = computed;
+  const typePreviewExecuteOn = clearPrompt
+    ? addDaysToDateKey(clearPrompt.dateKey, 1) <= todayKey
+      ? addDaysToDateKey(todayKey, 1)
+      : addDaysToDateKey(clearPrompt.dateKey, 1)
+    : null;
+  const pendingClearText = ledger.pendingClear
+    ? ` · auto-clear ${formatDateKeyShort(ledger.pendingClear.executeOn)} from ${formatDateKeyShort(ledger.pendingClear.visitDate)}`
+    : '';
 
   const statusText = error
     ? 'Offline cache in use'
     : isLoading
-    ? isCurrentWeek
-      ? 'Loading this week from database...'
-      : 'Loading selected week from database...'
+    ? 'Loading this table from database...'
     : isFetching
     ? 'Refreshing from database...'
-    : isCurrentWeek
-    ? 'Live from database · refinery inputs save locally'
-    : 'Viewing previous week · refinery inputs save locally';
+    : `Live from database · ends ${todayKey === cycleDateKeys[cycleDateKeys.length - 1] ? 'today' : cycleRangeLabel}${pendingClearText}`;
 
   return (
     <main className="dashboard-content">
@@ -357,7 +438,7 @@ export default function WeeklyExpenses() {
           <div className="weekly-banner-copy">
             <h2 className="weekly-banner-title">WEEKLY EXPENSES</h2>
             <span className="weekly-status">
-              {weekRangeLabel} · {statusText}
+              {cycleRangeLabel} · {statusText}
             </span>
           </div>
 
@@ -437,10 +518,10 @@ export default function WeeklyExpenses() {
               <button
                 type="button"
                 className="weekly-action-btn weekly-action-btn--ghost"
-                onClick={clearWeekInputs}
-                title="Clears Refinery Visit, Weight Taken, and Refinery Return for this week"
+                onClick={clearCycleInputs}
+                title="Clears Refinery Visit, Weight Taken, and Refinery Return for this table"
               >
-                Clear Week
+                Clear Inputs
               </button>
             </div>
           </div>
@@ -451,63 +532,6 @@ export default function WeeklyExpenses() {
             {error}
           </p>
         )}
-
-        <div className="weekly-table-toolbar">
-          {!isCurrentWeek && (
-            <button
-              type="button"
-              className="weekly-week-nav-btn"
-              onClick={() => goToWeek(currentWeekKey)}
-              title="Return to the current week"
-            >
-              Back to Current Week
-            </button>
-          )}
-          <div className="weekly-weeks-menu" ref={previousWeeksMenuRef}>
-            <button
-              type="button"
-              className="weekly-week-nav-btn weekly-weeks-toggle"
-              aria-expanded={isPreviousWeeksOpen}
-              aria-controls="weekly-previous-weeks-panel"
-              onClick={() => setIsPreviousWeeksOpen((open) => !open)}
-            >
-              Previous Weeks
-              <span
-                className={`weekly-weeks-chevron ${isPreviousWeeksOpen ? 'is-open' : ''}`.trim()}
-                aria-hidden="true"
-              >
-                <ChevronDownIcon />
-              </span>
-            </button>
-            {isPreviousWeeksOpen && (
-              <div
-                id="weekly-previous-weeks-panel"
-                className="weekly-weeks-panel"
-                role="region"
-                aria-label="Previous weeks"
-              >
-                <ul className="weekly-weeks-list">
-                  {previousWeekKeys.map((previousWeekKey) => {
-                    const isViewing = previousWeekKey === weekKey;
-                    return (
-                      <li key={previousWeekKey}>
-                        <button
-                          type="button"
-                          className={`weekly-week-option ${isViewing ? 'is-active' : ''}`.trim()}
-                          aria-current={isViewing ? 'true' : undefined}
-                          onClick={() => goToWeek(previousWeekKey)}
-                        >
-                          <span>{formatWeekRange(previousWeekKey)}</span>
-                          {isViewing && <span className="weekly-week-option-tag">Viewing</span>}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-          </div>
-        </div>
 
         <div
           className="weekly-table-wrap"
@@ -530,7 +554,7 @@ export default function WeeklyExpenses() {
                 <th scope="col">Total Tips</th>
                 <th scope="col">Total Others</th>
                 <th scope="col">Overall Total</th>
-                <th scope="col">Balance</th>
+                <th scope="col">AMD</th>
                 <th scope="col" className="weekly-th-center">Refinery Visit</th>
                 <th scope="col">Weight Taken</th>
                 <th scope="col">Refinery Return</th>
@@ -538,16 +562,17 @@ export default function WeeklyExpenses() {
             </thead>
             <tbody>
               {computed.rows.map((row) => {
+                const dateKey = cycleDateKeys[row.index];
                 const rawRefinery = refineryRows[row.index] ?? createEmptyRefineryRow();
                 const refineryActive = row.refineryVisit === 'YES';
                 const refineryFieldTitle = refineryActive
                   ? undefined
                   : 'Set Refinery Visit to YES to enable';
-                const isToday = isCurrentWeek && row.index === todayIndex;
+                const isToday = dateKey === todayKey;
 
                 return (
                   <tr
-                    key={row.day}
+                    key={dateKey}
                     className={[
                       row.isActive ? '' : 'weekly-row-inactive',
                       isToday ? 'weekly-row--today' : '',
@@ -557,6 +582,7 @@ export default function WeeklyExpenses() {
                   >
                     <th scope="row" className="weekly-day-cell">
                       <span className="weekly-day-label">{row.day}</span>
+                      <span className="weekly-day-date">{formatDateKeyShort(dateKey)}</span>
                       {isToday && <span className="weekly-today-badge">TODAY</span>}
                     </th>
 
@@ -602,9 +628,9 @@ export default function WeeklyExpenses() {
                       <select
                         className={`weekly-select ${refineryActive ? 'weekly-select--yes' : ''}`.trim()}
                         value={row.refineryVisit}
-                        aria-label={`${row.day} Refinery Visit`}
+                        aria-label={`${row.day} ${formatDateKeyShort(dateKey)} Refinery Visit`}
                         onChange={(event) =>
-                          updateRefinery(row.index, 'refineryVisit', event.target.value)
+                          handleRefineryVisitChange(dateKey, event.target.value)
                         }
                       >
                         <option value="">—</option>
@@ -618,8 +644,8 @@ export default function WeeklyExpenses() {
                     >
                       <NumberField
                         value={rawRefinery.weightTaken}
-                        onChange={(value) => updateRefinery(row.index, 'weightTaken', value)}
-                        ariaLabel={`${row.day} Weight Taken`}
+                        onChange={(value) => updateRefinery(dateKey, 'weightTaken', value)}
+                        ariaLabel={`${row.day} ${formatDateKeyShort(dateKey)} Weight Taken`}
                         disabled={!refineryActive}
                         title={refineryFieldTitle}
                       />
@@ -630,8 +656,8 @@ export default function WeeklyExpenses() {
                     >
                       <NumberField
                         value={rawRefinery.refineryReturn}
-                        onChange={(value) => updateRefinery(row.index, 'refineryReturn', value)}
-                        ariaLabel={`${row.day} Refinery Return`}
+                        onChange={(value) => updateRefinery(dateKey, 'refineryReturn', value)}
+                        ariaLabel={`${row.day} ${formatDateKeyShort(dateKey)} Refinery Return`}
                         disabled={!refineryActive}
                         title={refineryFieldTitle}
                       />
@@ -676,8 +702,8 @@ export default function WeeklyExpenses() {
         <div className="weekly-footer">
           <p className="weekly-footer-note">
             <span className="weekly-footer-swatch" aria-hidden="true" />
-            Shaded cells are auto-calculated. Weight, chop owed, tips, and others sync from
-            records &amp; settings.
+            Shaded cells are auto-calculated. Total Chop Owed carries the running balance from
+            the previous row. Weight, tips, and others sync from records &amp; settings.
           </p>
 
           <div
@@ -689,7 +715,7 @@ export default function WeeklyExpenses() {
               <span className="weekly-grand-total-label">TOTAL</span>
               <span className="weekly-grand-total-caption">
                 {lastActiveRow ? `${lastActiveRow.day} reconciliation` : 'Last-day reconciliation'}
-                {' · '}Overall Total + Balance + Chop Owed + Tips
+                {' · '}Overall Total + AMD + Chop Owed + Tips
               </span>
             </div>
             <strong className={grandTotal < 0 && !expensesHidden ? 'weekly-negative' : ''}>
@@ -698,6 +724,61 @@ export default function WeeklyExpenses() {
           </div>
         </div>
       </section>
+
+      {clearPrompt && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setClearPrompt(null);
+          }}
+        >
+          <div
+            className="modal-card weekly-clear-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="weekly-clear-title"
+          >
+            <div className="modal-header">
+              <div className="modal-title-group">
+                <h3 className="modal-title" id="weekly-clear-title">
+                  Clear this table automatically?
+                </h3>
+              </div>
+            </div>
+            <p className="weekly-clear-copy">
+              Refinery visit is set to <strong>YES</strong> for{' '}
+              <strong>
+                {parseDateKey(clearPrompt.dateKey).toLocaleDateString('en-US', {
+                  weekday: 'long',
+                  month: 'short',
+                  day: 'numeric',
+                })}
+              </strong>
+              . The current table will clear automatically on{' '}
+              <strong>{formatDateKeyShort(typePreviewExecuteOn)}</strong>, and the new table
+              will start from that refinery visit row. Earlier rows will be removed from the
+              table; your records stay safe.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-pill-btn"
+                onClick={() => setClearPrompt(null)}
+              >
+                Keep Table
+              </button>
+              <button
+                type="button"
+                className="primary-pill-btn"
+                onClick={confirmAutoClear}
+              >
+                Clear Automatically
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

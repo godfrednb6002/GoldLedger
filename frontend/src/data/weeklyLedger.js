@@ -5,10 +5,12 @@ export const DEFAULT_CAPITAL = 500000;
 export const STORAGE_KEY = 'goldledger.weekly-expenses.ledger.v2';
 
 const GRAMS_PER_POUND = 453.592;
+const MAX_CYCLE_DAYS = 366;
 
 /**
  * TOTAL row presentation:
- *   'week-sums' -> full-week column sums, with Balance carrying the final active balance (default)
+ *   'week-sums' -> full-cycle column sums, with AMD and Total Chop Owed carrying
+ *                  their current running balances (default)
  *   'last-day'  -> mirror only the final active day's values in the TOTAL row
  * Change this constant (or pass a mode to buildTotalRow) to switch behaviours.
  */
@@ -36,7 +38,9 @@ export const createEmptyRefineryRows = () =>
 
 export const createInitialLedgerState = () => ({
   capital: DEFAULT_CAPITAL,
-  weeks: {},
+  cycleStart: getWeekKeyForDate(new Date()),
+  refineryDays: {},
+  pendingClear: null,
 });
 
 /**
@@ -85,7 +89,8 @@ export const sanitizeNumericInput = (raw) => {
 };
 
 // ---------------------------------------------------------------------------
-// Date helpers — the ledger always follows the current local week/day.
+// Date helpers — the ledger follows a continuous refinery cycle, not only the
+// Monday–Sunday calendar week.
 // ---------------------------------------------------------------------------
 export const localDateKey = (date = new Date()) => {
   const year = date.getFullYear();
@@ -99,6 +104,23 @@ export const parseDateKey = (key) => {
   return new Date(year, (month || 1) - 1, day || 1);
 };
 
+export const isValidDateKey = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = parseDateKey(value);
+  return !Number.isNaN(date.getTime()) && localDateKey(date) === value;
+};
+
+export const addDaysToDateKey = (key, days) => {
+  const date = parseDateKey(key);
+  date.setDate(date.getDate() + days);
+  return localDateKey(date);
+};
+
+const dateKeyToUtcMs = (key) => {
+  const [year, month, day] = String(key).split('-').map(Number);
+  return Date.UTC(year, (month || 1) - 1, day || 1);
+};
+
 export const getWeekStartDate = (date = new Date()) => {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
@@ -109,17 +131,6 @@ export const getWeekKeyForDate = (date = new Date()) => localDateKey(getWeekStar
 
 export const getDayIndexForDate = (date = new Date()) => (date.getDay() + 6) % 7;
 
-/** Move a Monday-based week key by a number of whole weeks. */
-export const shiftWeekKey = (weekKey, weekOffset) => {
-  const date = parseDateKey(weekKey);
-  date.setDate(date.getDate() + weekOffset * 7);
-  return localDateKey(date);
-};
-
-/** Most recent previous week keys, newest first. */
-export const getPreviousWeekKeys = (weekKey, count = 12) =>
-  Array.from({ length: count }, (_, index) => shiftWeekKey(weekKey, -(index + 1)));
-
 export const formatWeekRange = (weekKey) => {
   const start = parseDateKey(weekKey);
   const end = new Date(start);
@@ -128,9 +139,43 @@ export const formatWeekRange = (weekKey) => {
   return `${formatter.format(start)} – ${formatter.format(end)}, ${end.getFullYear()}`;
 };
 
+export const formatCycleRange = (startKey, endKey) => {
+  if (!isValidDateKey(startKey)) return '';
+  const finalKey = isValidDateKey(endKey) ? endKey : startKey;
+  const start = parseDateKey(startKey);
+  const end = parseDateKey(finalKey);
+  const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+  if (startKey === finalKey) return `${formatter.format(start)}, ${start.getFullYear()}`;
+  return `${formatter.format(start)} – ${formatter.format(end)}, ${end.getFullYear()}`;
+};
+
+export const formatDateKeyShort = (dateKey) => {
+  const date = parseDateKey(dateKey);
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
+};
+
+/**
+ * Build the visible rows of the active cycle. The cycle always shows at least
+ * seven days and keeps growing past Sunday until a refinery clear starts a new
+ * cycle. Nothing is cleared automatically on Monday.
+ */
+export const getCycleDateKeys = (cycleStartKey, todayKey) => {
+  const safeToday = isValidDateKey(todayKey) ? todayKey : localDateKey(new Date());
+  const startKey = isValidDateKey(cycleStartKey) ? cycleStartKey : safeToday;
+  const minimumEnd = addDaysToDateKey(startKey, 6);
+  const endKey = safeToday > minimumEnd ? safeToday : minimumEnd;
+  const dates = [];
+  let cursor = startKey;
+  while (cursor <= endKey && dates.length < MAX_CYCLE_DAYS) {
+    dates.push(cursor);
+    cursor = addDaysToDateKey(cursor, 1);
+  }
+  return dates;
+};
+
 // ---------------------------------------------------------------------------
-// Local storage — only capital + refinery fields are local; ledger inputs are
-// fetched from the database / settings.
+// Local storage — capital, cycle position, refinery fields, and pending clear
+// prompts are local. Ledger inputs are fetched from the database / settings.
 // ---------------------------------------------------------------------------
 const sanitizeStoredValue = (value) => {
   if (typeof value === 'number') {
@@ -151,21 +196,64 @@ const normalizeRefineryRow = (rawRow) => {
   };
 };
 
-const normalizeRefineryRows = (rawRows) =>
-  DAY_LABELS.map((_, index) =>
-    normalizeRefineryRow(Array.isArray(rawRows) ? rawRows[index] : null)
-  );
+export const getRefineryForDate = (state, dateKey) =>
+  normalizeRefineryRow(state?.refineryDays?.[dateKey]);
 
-export const getWeekRefineryRows = (state, weekKey) =>
-  normalizeRefineryRows(state?.weeks?.[weekKey]);
+export const getCycleRefineryRows = (state, dateKeys) =>
+  (dateKeys || []).map((dateKey) => getRefineryForDate(state, dateKey));
 
-export const updateWeekRefinery = (state, weekKey, rows) => ({
+export const updateRefineryDay = (state, dateKey, row) => ({
   ...state,
-  weeks: {
-    ...(state?.weeks || {}),
-    [weekKey]: normalizeRefineryRows(rows),
+  refineryDays: {
+    ...(state?.refineryDays || {}),
+    [dateKey]: normalizeRefineryRow(row),
   },
 });
+
+export const clearRefineryInputsForDates = (state, dateKeys) => {
+  const nextDays = { ...(state?.refineryDays || {}) };
+  for (const dateKey of dateKeys || []) {
+    delete nextDays[dateKey];
+  }
+  return { ...state, refineryDays: nextDays };
+};
+
+export const findLastRefineryVisitBefore = (state, dateKey) => {
+  const visits = Object.entries(state?.refineryDays || {})
+    .filter(([key, row]) => key < dateKey && normalizeRefineryRow(row).refineryVisit === 'YES')
+    .map(([key]) => key)
+    .sort();
+  return visits.length ? visits[visits.length - 1] : null;
+};
+
+export const scheduleAutoClear = (state, visitDateKey, todayKey) => {
+  const nextDay = addDaysToDateKey(visitDateKey, 1);
+  const executeOn = nextDay <= todayKey ? addDaysToDateKey(todayKey, 1) : nextDay;
+  return {
+    ...state,
+    pendingClear: { visitDate: visitDateKey, executeOn },
+  };
+};
+
+export const cancelPendingClear = (state) => ({
+  ...state,
+  pendingClear: null,
+});
+
+export const applyPendingClear = (state) => {
+  if (!state?.pendingClear?.visitDate) return state;
+  return {
+    ...state,
+    cycleStart: state.pendingClear.visitDate,
+    pendingClear: null,
+  };
+};
+
+const normalizePendingClear = (raw) => {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!isValidDateKey(raw.visitDate) || !isValidDateKey(raw.executeOn)) return null;
+  return { visitDate: raw.visitDate, executeOn: raw.executeOn };
+};
 
 export const loadLedgerState = () => {
   try {
@@ -178,13 +266,41 @@ export const loadLedgerState = () => {
       parsed.capital === undefined || parsed.capital === null
         ? DEFAULT_CAPITAL
         : sanitizeStoredValue(parsed.capital);
-    const weeks = {};
-    if (parsed.weeks && typeof parsed.weeks === 'object' && !Array.isArray(parsed.weeks)) {
-      for (const [weekKey, rawRows] of Object.entries(parsed.weeks)) {
-        weeks[weekKey] = normalizeRefineryRows(rawRows);
+    const refineryDays = {};
+    if (
+      parsed.refineryDays &&
+      typeof parsed.refineryDays === 'object' &&
+      !Array.isArray(parsed.refineryDays)
+    ) {
+      for (const [dateKey, rawRow] of Object.entries(parsed.refineryDays)) {
+        if (!isValidDateKey(dateKey)) continue;
+        refineryDays[dateKey] = normalizeRefineryRow(rawRow);
       }
     }
-    return { capital, weeks };
+    // Migrate the old per-week refinery rows into per-date storage.
+    if (parsed.weeks && typeof parsed.weeks === 'object' && !Array.isArray(parsed.weeks)) {
+      for (const [weekKey, rawRows] of Object.entries(parsed.weeks)) {
+        if (!isValidDateKey(weekKey) || !Array.isArray(rawRows)) continue;
+        rawRows.forEach((rawRow, index) => {
+          if (index < 0 || index > 6) return;
+          const dateKey = addDaysToDateKey(weekKey, index);
+          if (!refineryDays[dateKey]) {
+            refineryDays[dateKey] = normalizeRefineryRow(rawRow);
+          }
+        });
+      }
+    }
+    const todayKey = localDateKey(new Date());
+    const cycleStart = isValidDateKey(parsed.cycleStart)
+      ? parsed.cycleStart
+      : getWeekKeyForDate(new Date());
+    return {
+      capital,
+      cycleStart,
+      refineryDays,
+      pendingClear: normalizePendingClear(parsed.pendingClear),
+      todayKey,
+    };
   } catch {
     return createInitialLedgerState();
   }
@@ -193,7 +309,11 @@ export const loadLedgerState = () => {
 export const saveLedgerState = (state) => {
   try {
     if (typeof window === 'undefined') return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const { capital, cycleStart, refineryDays, pendingClear } = state || {};
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ capital, cycleStart, refineryDays, pendingClear })
+    );
   } catch {
     // Storage may be unavailable (private mode / quota); the ledger still works in memory.
   }
@@ -216,9 +336,51 @@ const roundTo = (value, decimals) => {
   return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
 };
 
+const getRecordDateKey = (record) => {
+  const happenedAt = new Date(record?.happenedAt);
+  if (Number.isNaN(happenedAt.getTime())) return null;
+  return localDateKey(happenedAt);
+};
+
+const getRecordChopDelta = (record) => {
+  const amounts = record?.amounts || {};
+  return (
+    (parseLedgerNumber(amounts.chops_given) ?? 0) -
+    (parseLedgerNumber(amounts.chops_repaid) ?? 0) -
+    (parseLedgerNumber(amounts.chop_paid_back) ?? 0)
+  );
+};
+
+/**
+ * Fallback for the refinery weight endpoint: sum all payout weights from the
+ * first record after the previous refinery visit through the current visit.
+ */
+export const computeWeightFromRecords = (records, afterDateKey, throughDateKey) => {
+  let totalGrams = 0;
+  for (const record of records || []) {
+    if (record?.category !== 'payout') continue;
+    const dateKey = getRecordDateKey(record);
+    if (!dateKey) continue;
+    if (afterDateKey && dateKey <= afterDateKey) continue;
+    if (throughDateKey && dateKey > throughDateKey) continue;
+    totalGrams += (parseLedgerNumber(record.weightLbs) ?? 0) * GRAMS_PER_POUND;
+  }
+  return roundTo(totalGrams, 4);
+};
+
+export const computeOpeningChopOwedFromRecords = (records, startDateKey) => {
+  let total = 0;
+  for (const record of records || []) {
+    const dateKey = getRecordDateKey(record);
+    if (!dateKey || dateKey >= startDateKey) continue;
+    total += getRecordChopDelta(record);
+  }
+  return Math.max(0, roundTo(total, 2));
+};
+
 /**
  * Convert the weekly-expenses API response into per-day source rows and merge
- * them with the locally saved refinery fields for the active week.
+ * them with the locally saved refinery fields for the active cycle.
  */
 export const buildSourceRowsFromApi = (
   apiData,
@@ -226,17 +388,24 @@ export const buildSourceRowsFromApi = (
   fallbackPricePerGram = 0
 ) => {
   const entryByDay = new Map();
+  let maxDayIndex = -1;
   for (const entry of apiData?.entries || []) {
     const dayIndex = Number(entry?.dayIndex);
-    if (Number.isInteger(dayIndex) && dayIndex >= 0 && dayIndex <= 6) {
+    if (Number.isInteger(dayIndex) && dayIndex >= 0 && dayIndex <= 365) {
       entryByDay.set(dayIndex, entry);
+      if (dayIndex > maxDayIndex) maxDayIndex = dayIndex;
     }
   }
 
   const apiPrice = parseLedgerNumber(apiData?.pricePerGram);
   const fallbackPrice = parseLedgerNumber(fallbackPricePerGram) ?? 0;
+  const dayCount = Math.max(
+    maxDayIndex + 1,
+    refineryRows?.length || 0,
+    DAY_LABELS.length
+  );
 
-  return DAY_LABELS.map((_, index) => {
+  return Array.from({ length: dayCount }, (_, index) => {
     const entry = entryByDay.get(index);
     const refinery = refineryRows?.[index] ?? createEmptyRefineryRow();
     return {
@@ -256,34 +425,31 @@ export const buildSourceRowsFromApi = (
  * Offline fallback: rebuild the same daily database totals from the workspace
  * records already cached by WorkspaceDataContext.
  */
-export const buildFallbackEntriesFromRecords = (records, weekStartKey, pricePerGramInput) => {
+export const buildFallbackEntriesForRange = (
+  records,
+  startDateKey,
+  dayCount,
+  pricePerGramInput
+) => {
+  const safeStartKey = isValidDateKey(startDateKey)
+    ? startDateKey
+    : localDateKey(new Date());
+  const safeDayCount = Math.max(1, Math.min(MAX_CYCLE_DAYS, Number(dayCount) || 7));
   const pricePerGram = parseLedgerNumber(pricePerGramInput) ?? 0;
-  const weekStartDate = parseDateKey(weekStartKey);
-  const weekEndDate = new Date(weekStartDate);
-  weekEndDate.setDate(weekEndDate.getDate() + 7);
+  const startMs = dateKeyToUtcMs(safeStartKey);
   const dayBuckets = new Map();
 
   for (const record of records || []) {
-    const happenedAt = new Date(record?.happenedAt);
-    if (Number.isNaN(happenedAt.getTime())) continue;
-    if (happenedAt < weekStartDate || happenedAt >= weekEndDate) continue;
-
-    const recordDay = new Date(
-      happenedAt.getFullYear(),
-      happenedAt.getMonth(),
-      happenedAt.getDate()
-    );
-    const dayIndex = Math.floor(
-      (recordDay.getTime() - weekStartDate.getTime()) / (24 * 60 * 60 * 1000)
-    );
-    if (dayIndex < 0 || dayIndex > 6) continue;
+    const recordKey = getRecordDateKey(record);
+    if (!recordKey) continue;
+    const dayIndex = Math.floor((dateKeyToUtcMs(recordKey) - startMs) / (24 * 60 * 60 * 1000));
+    if (dayIndex < 0 || dayIndex >= safeDayCount) continue;
 
     if (!dayBuckets.has(dayIndex)) {
       dayBuckets.set(dayIndex, {
+        hasRecords: true,
         weightGrams: 0,
-        chopsGiven: 0,
-        chopsRepaid: 0,
-        chopPaidBack: 0,
+        chopChange: 0,
         tips: 0,
         others: 0,
       });
@@ -295,15 +461,13 @@ export const buildFallbackEntriesFromRecords = (records, weekStartKey, pricePerG
       const weightLbs = parseLedgerNumber(record.weightLbs) ?? 0;
       bucket.weightGrams += weightLbs * GRAMS_PER_POUND;
     }
-    bucket.chopsGiven += parseLedgerNumber(amounts.chops_given) ?? 0;
-    bucket.chopsRepaid += parseLedgerNumber(amounts.chops_repaid) ?? 0;
-    bucket.chopPaidBack += parseLedgerNumber(amounts.chop_paid_back) ?? 0;
+    bucket.chopChange += getRecordChopDelta(record);
     bucket.tips += parseLedgerNumber(amounts.amount_allowed) ?? 0;
     bucket.others += parseLedgerNumber(amounts.other_amount) ?? 0;
   }
 
   const entries = [];
-  for (let dayIndex = 0; dayIndex < DAY_LABELS.length; dayIndex += 1) {
+  for (let dayIndex = 0; dayIndex < safeDayCount; dayIndex += 1) {
     const bucket = dayBuckets.get(dayIndex);
     if (!bucket) {
       entries.push({
@@ -320,23 +484,31 @@ export const buildFallbackEntriesFromRecords = (records, weekStartKey, pricePerG
       dayIndex,
       weight: roundTo(bucket.weightGrams, 4),
       pricePerGram,
-      chopOwed: Math.max(0, roundTo(bucket.chopsGiven - bucket.chopsRepaid - bucket.chopPaidBack, 2)),
+      chopOwed: roundTo(bucket.chopChange, 2),
       tips: roundTo(bucket.tips, 2),
       others: roundTo(bucket.others, 2),
     });
   }
 
-  return { pricePerGram, entries };
+  return {
+    pricePerGram,
+    openingChopOwed: computeOpeningChopOwedFromRecords(records, safeStartKey),
+    entries,
+  };
 };
+
+export const buildFallbackEntriesFromRecords = (records, weekStartKey, pricePerGramInput) =>
+  buildFallbackEntriesForRange(records, weekStartKey, DAY_LABELS.length, pricePerGramInput);
 
 // ---------------------------------------------------------------------------
 // Pure ledger engine — mirrors the spreadsheet formulas.
 //
 // Total Amount Paid = ROUNDDOWN(weight / 8 * pricePerGram, 0)
 // Overall Total     = SUM(amountPaid, others)
-// Balance (MON)     = capital - overallTotal - chopOwed + refineryReturn
-// Balance (TUE-SUN) = prevBalance - overallTotal - (chopOwed - prevChopOwed) + refineryReturn
-// Grand Total (S13) = lastDayOverallTotal + lastDayAmd + lastDayChopOwed + lastDayTips
+// Total Chop Owed   = running balance: previous balance + new chops - chops paid
+// AMD (first active) = capital - overallTotal - chopBalanceChange + refineryReturn
+// AMD (later active) = prevAmd - overallTotal - chopBalanceChange + refineryReturn
+// Grand Total (S13)  = lastDayOverallTotal + lastDayAmd + lastDayChopOwed + lastDayTips
 // ---------------------------------------------------------------------------
 export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
   const lastActiveRow = [...computedRows].reverse().find((row) => row.amd !== null) ?? null;
@@ -357,7 +529,7 @@ export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
   };
 
   if (mode === 'last-day') {
-    // Alternate mode: show the final active day's values instead of week sums.
+    // Alternate mode: show the final active day's values instead of cycle sums.
     if (!lastActiveRow) {
       return {
         ...emptyTotalRow,
@@ -387,25 +559,33 @@ export const buildTotalRow = (computedRows, mode = TOTAL_ROW_MODE) => {
     };
   }
 
-  // Default mode: full-week column sums for every summed column, while Balance
-  // carries forward the final active day's running balance.
+  // Default mode: full-cycle column sums for additive columns, while AMD and
+  // Total Chop Owed carry the current running balances.
   const totalRow = { ...emptyTotalRow };
   for (const field of TOTAL_SUM_FIELDS) {
+    if (field === 'chopOwed') continue;
     totalRow[field] = computedRows.reduce((sum, row) => sum + (row[field] ?? 0), 0);
   }
+  totalRow.chopOwed = lastActiveRow ? lastActiveRow.chopOwed ?? 0 : 0;
   totalRow.amd = lastActiveRow?.amd ?? null;
   return totalRow;
 };
 
-export const computeLedger = (capitalInput, sourceRows) => {
+export const computeLedger = (capitalInput, sourceRows, options = {}) => {
   const capital = parseLedgerNumber(capitalInput) ?? 0;
+  const openingChopOwed = Math.max(
+    0,
+    parseLedgerNumber(options.openingChopOwed) ?? 0
+  );
   const computedRows = [];
+  let runningChop = openingChopOwed;
+  let lastAmd = null;
 
-  for (let index = 0; index < DAY_LABELS.length; index += 1) {
+  for (let index = 0; index < (sourceRows?.length || 0); index += 1) {
     const source = sourceRows?.[index] ?? {};
     const weight = parseLedgerNumber(source.weight);
     const pricePerGram = parseLedgerNumber(source.pricePerGram);
-    const chopOwed = parseLedgerNumber(source.chopOwed);
+    const chopChange = parseLedgerNumber(source.chopOwed);
     const tips = parseLedgerNumber(source.tips);
     const others = parseLedgerNumber(source.others);
     const weightTaken = parseLedgerNumber(source.weightTaken);
@@ -425,35 +605,38 @@ export const computeLedger = (capitalInput, sourceRows) => {
     // Overall Total: SUM(amountPaid, others), treating empty values as 0.
     const overallTotal = (amountPaid ?? 0) + (others ?? 0);
 
-    // Balance is only displayed when COUNT(weight, chopOwed, others, refineryReturn) > 0.
+    // A day participates when any database/refinery value is present.
     const isActive =
       weight !== null ||
-      chopOwed !== null ||
+      chopChange !== null ||
       others !== null ||
       refineryReturn !== null;
 
+    const previousChopBalance = runningChop;
+    if (isActive && chopChange !== null) {
+      runningChop = Math.max(0, roundTo(previousChopBalance + chopChange, 2));
+    }
+    const chopOwed = isActive ? runningChop : null;
+    const chopBalanceChange = runningChop - previousChopBalance;
+
     let amd = null;
     if (isActive) {
-      if (index === 0) {
-        // MON: =$F$2 - M4 - G4 + S4
-        amd = capital - overallTotal - (chopOwed ?? 0) + (refineryReturn ?? 0);
+      if (lastAmd === null) {
+        amd = capital - overallTotal - chopBalanceChange + (refineryReturn ?? 0);
       } else {
-        const previousRow = computedRows[index - 1];
-        // =O[i-1] - M[i] - (G[i] - G[i-1]) + S[i]
-        const prevAmd = previousRow.amd ?? capital;
-        const prevChop = previousRow.chopOwed ?? 0;
-        const currChop = chopOwed ?? 0;
-        amd = prevAmd - overallTotal - (currChop - prevChop) + (refineryReturn ?? 0);
+        amd = lastAmd - overallTotal - chopBalanceChange + (refineryReturn ?? 0);
       }
+      lastAmd = amd;
     }
 
     computedRows.push({
-      day: DAY_LABELS[index],
+      day: DAY_LABELS[index % DAY_LABELS.length],
       index,
       weight,
       pricePerGram,
       amountPaid,
       chopOwed,
+      chopChange,
       tips,
       others,
       overallTotal,
@@ -478,6 +661,7 @@ export const computeLedger = (capitalInput, sourceRows) => {
 
   return {
     capital,
+    openingChopOwed,
     rows: computedRows,
     totalRow,
     lastActiveRow,

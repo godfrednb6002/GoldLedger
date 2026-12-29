@@ -89,6 +89,23 @@ const isValidDateOnly = (value) =>
   DATE_ONLY_PATTERN.test(value) &&
   !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime());
 
+const parseDateOnlyUtc = (value) => new Date(`${value}T00:00:00Z`);
+
+const formatDateOnlyUtc = (date) => date.toISOString().slice(0, 10);
+
+const addUtcDays = (date, days) => {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+};
+
+const getUtcWeekStart = (date) => {
+  const next = new Date(date);
+  const weekdayOffset = (next.getUTCDay() + 6) % 7;
+  next.setUTCDate(next.getUTCDate() - weekdayOffset);
+  return next;
+};
+
 const csvCell = (value) => {
   let text = String(value ?? '');
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
@@ -1527,10 +1544,53 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     }
   });
 
+  app.get('/api/weekly-expenses/refinery-weight', authenticate, requireApproved, async (request, response, next) => {
+    const { after, through } = request.query;
+    if (
+      !isValidDateOnly(through) ||
+      (after !== undefined && after !== '' && !isValidDateOnly(after))
+    ) {
+      return sendError(
+        response,
+        400,
+        'INVALID_INPUT',
+        'Provide a valid through date and an optional after date.'
+      );
+    }
+
+    try {
+      const throughEnd = formatDateOnlyUtc(addUtcDays(parseDateOnlyUtc(through), 1));
+      const values = [WORKSPACE_ID, throughEnd];
+      let lowerBoundSql = '';
+      if (after !== undefined && after !== '') {
+        values.push(formatDateOnlyUtc(addUtcDays(parseDateOnlyUtc(after), 1)));
+        lowerBoundSql = 'AND r.happened_at >= ($3::date::timestamp AT TIME ZONE \'UTC\')';
+      }
+      const result = await pool.query(
+        `SELECT COALESCE(SUM(rw.weight_lbs * 453.592), 0) AS weight_g,
+                COUNT(*)::int AS record_count
+         FROM records r
+         JOIN record_weights rw ON rw.record_id = r.record_id
+         WHERE r.workspace_id = $1
+           AND r.category_code = 'payout'
+           AND r.happened_at < ($2::date::timestamp AT TIME ZONE 'UTC')
+           ${lowerBoundSql}`,
+        values
+      );
+      const roundWeight = (value) => Math.round(Number(value) * 10000) / 10000;
+      response.json({
+        weightGrams: roundWeight(result.rows[0]?.weight_g ?? 0),
+        recordCount: Number(result.rows[0]?.record_count ?? 0),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get('/api/weekly-expenses/:weekStart', authenticate, requireApproved, async (request, response, next) => {
     const { weekStart } = request.params;
     if (!isValidDateOnly(weekStart)) {
-      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid week start date.');
+      return sendError(response, 400, 'INVALID_INPUT', 'Provide a valid start date.');
     }
     const rawThroughDay = request.query.throughDay;
     const parsedThroughDay = rawThroughDay === undefined ? null : Number(rawThroughDay);
@@ -1540,7 +1600,15 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
     ) {
       return sendError(response, 400, 'INVALID_INPUT', 'throughDay must be an integer from 0 to 6.');
     }
-    const weekStartDate = new Date(`${weekStart}T00:00:00Z`);
+    const rawDays = request.query.days;
+    const parsedDays = rawDays === undefined ? null : Number(rawDays);
+    if (
+      parsedDays !== null &&
+      (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 366)
+    ) {
+      return sendError(response, 400, 'INVALID_INPUT', 'days must be an integer from 1 to 366.');
+    }
+    const startDate = parseDateOnlyUtc(weekStart);
     const todayStartDate = new Date();
     const todayStartUtc = Date.UTC(
       todayStartDate.getUTCFullYear(),
@@ -1548,12 +1616,29 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
       todayStartDate.getUTCDate()
     );
     const currentDayIndex = Math.floor(
-      (todayStartUtc - weekStartDate.getTime()) / (24 * 60 * 60 * 1000)
+      (todayStartUtc - startDate.getTime()) / (24 * 60 * 60 * 1000)
     );
-    const throughDay = parsedThroughDay ?? Math.min(6, Math.max(0, currentDayIndex));
+    let dayCount;
+    if (parsedDays !== null) {
+      dayCount = parsedDays;
+    } else {
+      const throughDay = parsedThroughDay ?? Math.min(6, Math.max(0, currentDayIndex));
+      dayCount = throughDay + 1;
+    }
+    const throughDay = dayCount - 1;
+    const endDate = addUtcDays(startDate, dayCount - 1);
+    const endDateKey = formatDateOnlyUtc(endDate);
+    const weekStarts = [];
+    for (
+      let cursor = getUtcWeekStart(startDate);
+      cursor.getTime() <= endDate.getTime();
+      cursor = addUtcDays(cursor, 7)
+    ) {
+      weekStarts.push(formatDateOnlyUtc(cursor));
+    }
 
     try {
-      const [settingsResult, dailyResult] = await Promise.all([
+      const [settingsResult, openingChopResult, ...dailyResults] = await Promise.all([
         pool.query(
           `SELECT s.capital, s.default_price_per_pound
            FROM workspace_settings s
@@ -1561,23 +1646,46 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
           [WORKSPACE_ID]
         ),
         pool.query(
-          `SELECT day_index, weight_g, amount_paid, chop_owed, tips, others
-           FROM weekly_expense_daily_totals($1, $2)`,
+          `SELECT COALESCE(SUM(ra.amount) FILTER (WHERE ra.amount_type_code = 'chops_given'), 0)
+                  - COALESCE(SUM(ra.amount) FILTER (WHERE ra.amount_type_code IN ('chops_repaid', 'chop_paid_back')), 0)
+                    AS opening_chop_owed
+           FROM records r
+           LEFT JOIN record_amounts ra ON ra.record_id = r.record_id
+           WHERE r.workspace_id = $1
+             AND r.happened_at < ($2::date::timestamp AT TIME ZONE 'UTC')`,
           [WORKSPACE_ID, weekStart]
+        ),
+        ...weekStarts.map((weekStartKey) =>
+          pool.query(
+            `SELECT day_index, weight_g, amount_paid, chop_owed, tips, others
+             FROM weekly_expense_daily_totals($1, $2)`,
+            [WORKSPACE_ID, weekStartKey]
+          )
         ),
       ]);
 
       const capital = Number(settingsResult.rows[0]?.capital ?? 0);
       const pricePerGram = Number(settingsResult.rows[0]?.default_price_per_pound ?? 0);
-      const dailyByDay = new Map(
-        dailyResult.rows.map((row) => [Number(row.day_index), row])
-      );
       const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
       const roundWeight = (value) => Math.round(Number(value) * 10000) / 10000;
+      const openingChopOwed = Math.max(
+        0,
+        roundMoney(openingChopResult.rows[0]?.opening_chop_owed ?? 0)
+      );
+      const dailyByDate = new Map();
+      weekStarts.forEach((weekStartKey, index) => {
+        const weekStartDate = parseDateOnlyUtc(weekStartKey);
+        for (const row of dailyResults[index]?.rows ?? []) {
+          const dateKey = formatDateOnlyUtc(addUtcDays(weekStartDate, Number(row.day_index)));
+          if (dateKey < weekStart || dateKey > endDateKey) continue;
+          dailyByDate.set(dateKey, row);
+        }
+      });
       const entries = [];
 
-      for (let dayIndex = 0; dayIndex <= throughDay; dayIndex += 1) {
-        const row = dailyByDay.get(dayIndex);
+      for (let dayIndex = 0; dayIndex < dayCount; dayIndex += 1) {
+        const dateKey = formatDateOnlyUtc(addUtcDays(startDate, dayIndex));
+        const row = dailyByDate.get(dateKey);
 
         // Days without records stay empty (null) so the ledger can distinguish
         // an untouched day from a day whose totals genuinely equal zero.
@@ -1596,7 +1704,8 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
         }
 
         const weight = roundWeight(row.weight_g ?? 0);
-        const chopOwed = Math.max(0, roundMoney(row.chop_owed ?? 0));
+        // Raw daily chop change; the client maintains the running balance.
+        const chopOwed = roundMoney(row.chop_owed ?? 0);
         const tips = roundMoney(row.tips ?? 0);
         const others = roundMoney(row.others ?? 0);
         const amountPaid = Math.floor((weight / 8) * pricePerGram);
@@ -1619,6 +1728,7 @@ export const createApp = (pool, config, verifyToken = verifyManagedAuthToken) =>
         capital,
         pricePerGram,
         throughDay,
+        openingChopOwed,
         entries,
       });
     } catch (error) {

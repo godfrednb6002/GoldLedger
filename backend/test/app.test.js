@@ -523,6 +523,17 @@ test('weekly expenses are calculated from database records and saved entries rem
     if (sql.includes('FROM workspace_settings s')) {
       return { rows: [{ capital: '500000.00', default_price_per_pound: '900.00' }] };
     }
+    if (sql.includes('AS opening_chop_owed')) {
+      return { rows: [{ opening_chop_owed: '40.00' }] };
+    }
+    if (sql.includes('AS weight_g')) {
+      assert.deepEqual(values, [
+        '00000000-0000-4000-8000-000000000001',
+        '2026-01-07',
+        '2026-01-06',
+      ]);
+      return { rows: [{ weight_g: '920.0000', record_count: 2 }] };
+    }
     if (sql.includes('FROM weekly_expense_daily_totals')) {
       assert.deepEqual(values, ['00000000-0000-4000-8000-000000000001', '2026-01-05']);
       return {
@@ -572,6 +583,7 @@ test('weekly expenses are calculated from database records and saved entries rem
   assert.equal(loaded.capital, 500000);
   assert.equal(loaded.pricePerGram, 900);
   assert.equal(loaded.throughDay, 6);
+  assert.equal(loaded.openingChopOwed, 40);
   assert.equal(loaded.entries.length, 7);
   assert.equal(loaded.entries[0].weight, 465.6667);
   assert.equal(loaded.entries[0].pricePerGram, 900);
@@ -582,7 +594,7 @@ test('weekly expenses are calculated from database records and saved entries rem
   assert.equal(loaded.entries[0].overallTotal, 52392);
   assert.equal(loaded.entries[1].weight, 440);
   assert.equal(loaded.entries[1].amountPaid, 49500);
-  assert.equal(loaded.entries[1].chopOwed, 0);
+  assert.equal(loaded.entries[1].chopOwed, -20);
   assert.equal(loaded.entries[1].overallTotal, 49500);
   assert.equal(loaded.entries[2].weight, null);
   assert.equal(loaded.entries[2].pricePerGram, 900);
@@ -612,6 +624,17 @@ test('weekly expenses are calculated from database records and saved entries rem
     tips: 20,
     others: 0,
   });
+
+  const weightResponse = await fetch(
+    `${baseUrl}/api/weekly-expenses/refinery-weight?after=2026-01-05&through=2026-01-06`,
+    {
+      headers: adminHeaders(adminToken, adminCookie),
+    }
+  );
+  assert.equal(weightResponse.status, 200);
+  const weightData = await weightResponse.json();
+  assert.equal(weightData.weightGrams, 920);
+  assert.equal(weightData.recordCount, 2);
 });
 
 test('permanent account removal is blocked before the retention period', async (t) => {

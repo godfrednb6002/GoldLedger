@@ -2,12 +2,13 @@ import { useMemo } from 'react';
 import { useWorkspaceData } from '../data/WorkspaceDataContext.jsx';
 import { KPI_CARDS } from '../data/dashboardData.js';
 import {
-  buildFallbackEntriesFromRecords,
+  buildFallbackEntriesForRange,
   buildSourceRowsFromApi,
   computeLedger,
-  getWeekKeyForDate,
-  getWeekRefineryRows,
+  getCycleDateKeys,
+  getCycleRefineryRows,
   loadLedgerState,
+  localDateKey,
   parseLedgerNumber,
 } from '../data/weeklyLedger.js';
 import { ArrowUpRightIcon, EyeIcon, EyeOffIcon } from './Icons.jsx';
@@ -41,20 +42,27 @@ export default function KpiGrid({ weightUnit, onWeightUnitChange, onNavigate }) 
     (total, record) => total + Number(record.weightLbs || 0),
     0
   );
-  // Weekly expense = capital - latest Balance from the current week's ledger.
+  // Weekly expense = capital - latest AMD from the active continuous cycle.
   const weekExpense = useMemo(() => {
-    const weekKey = getWeekKeyForDate(new Date());
     const ledgerState = loadLedgerState();
     const ledgerCapital = parseLedgerNumber(ledgerState.capital) ?? 0;
     const pricePerGram = parseLedgerNumber(settings?.pricePerPound) ?? 0;
-    const fallback = buildFallbackEntriesFromRecords(records, weekKey, pricePerGram);
-    const refineryRows = getWeekRefineryRows(ledgerState, weekKey);
+    const cycleDateKeys = getCycleDateKeys(ledgerState.cycleStart, localDateKey(new Date()));
+    const fallback = buildFallbackEntriesForRange(
+      records,
+      ledgerState.cycleStart,
+      cycleDateKeys.length,
+      pricePerGram
+    );
+    const refineryRows = getCycleRefineryRows(ledgerState, cycleDateKeys);
     const sourceRows = buildSourceRowsFromApi(
       { ...fallback, pricePerGram },
       refineryRows,
       pricePerGram
     );
-    const computed = computeLedger(ledgerCapital, sourceRows);
+    const computed = computeLedger(ledgerCapital, sourceRows, {
+      openingChopOwed: fallback.openingChopOwed,
+    });
     return computed.lastActiveRow
       ? ledgerCapital - (computed.lastActiveRow.amd ?? 0)
       : 0;
